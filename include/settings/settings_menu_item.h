@@ -449,6 +449,41 @@ public:
   void getValue(std::stringstream &s) const { s << config_->PmSleepAfterMs / 1000 << "s"; }
 };
 
+class SettingsModeItem : public SettingsMenuItem {
+private:
+  static const int CfgItemsCount = 2;
+public:
+  SettingsModeItem(std::shared_ptr<Config> config, int index)
+    : SettingsMenuItem(config, index)
+    , items_{ CFG_MODE_HT, CFG_MODE_KISS }
+    , map_{ { CFG_MODE_HT, "HT" }, { CFG_MODE_KISS, "KISS" } }
+  {
+    for (selIndex_ = 0; selIndex_ < CfgItemsCount; selIndex_++)
+      if (config_->HtMode == items_[selIndex_])
+        break;
+  }
+  void changeValue(int delta) {
+    int newIndex = selIndex_ + delta;
+    if (newIndex >= 0 && newIndex < CfgItemsCount) selIndex_ = newIndex;
+    config_->HtMode = items_[selIndex_];
+  }
+  void getName(std::stringstream &s) const { s << index_ << ".Mode"; }
+  void getValue(std::stringstream &s) const {
+    for (int i = 0; i < CfgItemsCount; i++)
+      if (config_->HtMode == map_[i].k) {
+        s << map_[i].val;
+        break;
+      }
+  }
+private:
+  int selIndex_;
+  int items_[CfgItemsCount];
+  struct MapItem {
+    int k;
+    const char *val;
+  } map_[CfgItemsCount];
+};
+
 class SettingsSaveItem : public SettingsMenuItem {
 public:
   SettingsSaveItem(std::shared_ptr<Config> config, int index) : SettingsMenuItem(config, index) {}

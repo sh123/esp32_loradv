@@ -1,4 +1,6 @@
 #include "service.h"
+#include "audio/audio_client.h"
+#include "kiss/kiss_client.h"
 
 namespace LoraDv {
 
@@ -9,8 +11,8 @@ Service::Service(std::shared_ptr<Config> config)
   , display_(std::make_shared<Adafruit_SSD1306>(CfgDisplayWidth, CfgDisplayHeight, &Wire, -1))
   , pmService_(std::make_shared<PmService>(config, display_))
   , hwMonitor_(std::make_shared<HwMonitor>(config))
-  , radioTask_(std::make_shared<RadioTask>(config))
-  , audioTask_(std::make_shared<AudioTask>(config, pmService_))
+  , radioServer_(std::make_shared<RadioServer>(config))
+  , radioClient_(nullptr)
   , settingsMenu_(nullptr)
   , btnPressed_(false)
 {
@@ -23,19 +25,33 @@ void Service::setup()
   LOG_SET_LEVEL(config_->LogLevel);
   LOG_INFO("Board setup started");
  
-  // setup bootloader random source as WiFi and BT are not used
+  // setup bootloader random source for encryption and BLE
   bootloader_random_enable();
 
+  // setup peripherals
   setupEncoder();
   setupScreen();
   setupPttButton();
-
-  audioTask_->start(radioTask_);
-  radioTask_->start(audioTask_);
+  setupRadioClient();
+  setupRadioServer();
 
   updateScreen();
-
   LOG_INFO("Board setup completed");
+}
+
+void Service::setupRadioClient()
+{
+  if (config_->HtMode == CFG_MODE_KISS)
+    radioClient_ = std::make_shared<KissClient>(config_, pmService_, hwMonitor_);
+  else
+    radioClient_ = std::make_shared<AudioClient>(config_, pmService_);
+
+  radioClient_->setup(radioServer_);
+}
+
+void Service::setupRadioServer()
+{
+  radioServer_->setup();
 }
 
 void Service::setupEncoder() 
@@ -69,16 +85,17 @@ IRAM_ATTR void Service::isrReadEncoder()
 
 void Service::updateScreen() const
 {
-  bool isPlaying = audioTask_->isPlaying();
   display_->clearDisplay();
   display_->setTextColor(WHITE);
   display_->setCursor(0, 0);
 
   display_->setTextSize(1);
-  display_->print("["); display_->print(audioTask_->getVolume()); display_->print("] "); 
+  display_->print("[");
+  display_->print(radioClient_->getHeaderText());
+  display_->print("] "); 
   display_->print(hwMonitor_->getBatteryVoltage()); display_->print("V ");
-  if (isPlaying)
-    display_->print(radioTask_->getRssi());
+  if (radioClient_->isPlaying())
+    display_->print(radioServer_->getRssi());
   display_->println();
 
   display_->setCursor(0, CfgDisplayHeight/2 + 2);
@@ -88,7 +105,7 @@ void Service::updateScreen() const
   else
     display_->print((float)config_->LoraFreqRx / 1e6, 3);
   display_->print(" "); 
-  display_->print(btnPressed_ ? "TX" : isPlaying ? "RX" : "--");
+  display_->print(radioClient_->getStatusText(btnPressed_));
   display_->println();
 
   display_->display();
@@ -98,14 +115,15 @@ bool Service::processPttButton()
 {
   if (digitalRead(config_->PttBtnPin_) == LOW && !btnPressed_) {
     btnPressed_ = true;
-    LOG_INFO("PTT pushed, start TX");
-    audioTask_->setPtt(true);
-    audioTask_->record();
+    pmService_->lightSleepReset();
+    radioClient_->setPtt(true);
+    LOG_INFO("PTT pushed");
     return true;
   } else if (digitalRead(config_->PttBtnPin_) == HIGH && btnPressed_) {
     btnPressed_ = false;
+    pmService_->lightSleepReset();
+    radioClient_->setPtt(false);
     LOG_INFO("PTT released");
-    audioTask_->setPtt(false);
     return true;
   }
   return false;
@@ -122,7 +140,7 @@ bool Service::processRotaryEncoder()
       settingsMenu_->onEncoderPositionChanged(encoderDelta);
       settingsMenu_->draw(display_);
     } else {
-      audioTask_->changeVolume(encoderDelta);
+      radioClient_->changeEncoder(encoderDelta);
       shouldUpdateScreen = true;
     }
     pmService_->lightSleepReset();
@@ -158,8 +176,8 @@ void Service::loop()
 {
   bool screenNeedsUpdate = false;
 
-  screenNeedsUpdate |= audioTask_->loop();
-  screenNeedsUpdate |= radioTask_->loop();
+  screenNeedsUpdate |= radioServer_->loop();
+  screenNeedsUpdate |= radioClient_->loop();
   screenNeedsUpdate |= pmService_->loop();
   screenNeedsUpdate |= processPttButton();
   screenNeedsUpdate |= processRotaryEncoder();

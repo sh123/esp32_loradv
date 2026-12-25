@@ -15,8 +15,8 @@
 #include <bootloader_random.h>
 
 #include "settings/config.h"
-#include "hal/radio_task.h"
-#include "audio/audio_task.h"
+#include "hal/radio_server.h"
+#include "hal/radio_client.h"
 #include "hal/pm_service.h"
 #include "hal/hw_monitor.h"
 #include "settings/settings_menu.h"
@@ -41,6 +41,8 @@ private:
   void setupEncoder();
   void setupScreen();
   void setupPttButton();
+  void setupRadioClient();
+  void setupRadioServer();
 
   static IRAM_ATTR void isrReadEncoder();
 
@@ -58,8 +60,8 @@ private:
   std::shared_ptr<PmService> pmService_;
   std::shared_ptr<HwMonitor> hwMonitor_;
 
-  std::shared_ptr<RadioTask> radioTask_;
-  std::shared_ptr<AudioTask> audioTask_;
+  std::shared_ptr<RadioServer> radioServer_;
+  std::shared_ptr<RadioClient> radioClient_;
 
   std::shared_ptr<SettingsMenu> settingsMenu_;
 

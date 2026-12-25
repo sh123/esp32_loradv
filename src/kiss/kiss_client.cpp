@@ -1,0 +1,240 @@
+#include "kiss/kiss_client.h"
+
+namespace LoraDv {
+
+KissClient::KissClient(std::shared_ptr<Config> config, std::shared_ptr<PmService> pmService,
+  std::shared_ptr<HwMonitor> hwMonitor)
+  : config_(config)
+  , pmService_(pmService)
+  , radioServer_(nullptr)
+  , hwMonitor_(hwMonitor)
+  , isConnectedState_(false)
+  , shouldUpdateScreen_(false)
+  , curRigTxPacketSize_(0)
+  , csmaP_(CfgCsmaPersistence)
+  , csmaSlotTime_(CfgCsmaSlotTimeMs)
+  , csmaSlotTimePrev_(0)
+  , txDelayMs_(CfgTxDelayMs)
+  , txTailMs_(CfgTxTailMs)
+{
+}
+
+bool KissClient::setup(std::shared_ptr<RadioServer> radioServer)
+{
+  radioServer_ = radioServer;
+  pmService_->setMinCpuFrequency();
+  pmService_->setSleepCallbacks(
+    [this]() { bleSerial_.stopAdvertising(); },
+    [this]() { bleSerial_.startAdvertising(); });
+  radioServer_->setPacketCallback([this]() { processRadioRx(); });
+  telemetryTimer_.every(CfgTelemetryPeriodMs, sendTelemetryTimer, this);
+  return bleSerial_.begin(config_);
+}
+
+bool KissClient::loop()
+{
+  bool updated = false;
+  if (!processRigToSerial()) {
+    unsigned long now = millis();
+    if (now >= csmaSlotTimePrev_ + csmaSlotTime_ && random(0, 255) < csmaP_) {
+      processSerialToRig();
+      csmaSlotTimePrev_ = now;
+    }
+  }
+  telemetryTimer_.tick();
+  startRxTimer_.tick();
+
+  bool isConnected = bleSerial_.connected();
+  if (isConnected != isConnectedState_) {
+    isConnectedState_ = isConnected;
+    pmService_->setLightSleepEnabled(!isConnected);
+    updated = true;
+  }
+
+  bool shouldUpdateScreen = shouldUpdateScreen_ || updated;
+  shouldUpdateScreen_ = false;
+  return shouldUpdateScreen;
+}
+
+
+String KissClient::getHeaderText() const
+{
+  return bleSerial_.connected() ? "BT" : "--";
+}
+
+String KissClient::getStatusText(bool btnPressed) const
+{
+  return btnPressed ? "PT" : bleSerial_.connected() ? "BT" : "--";
+}
+
+bool KissClient::startRxTimer(void *param)
+{
+  static_cast<KissClient*>(param)->startRx();
+  return true;
+}
+
+void KissClient::startRx() 
+{
+  radioServer_->startReceive();
+}
+
+void KissClient::processRadioRx()
+{
+  byte packetSize;
+  if (!radioServer_->readPacketSize(packetSize) || packetSize > CfgMaxPacketSize) return;
+  byte packet[CfgMaxPacketSize];
+  for (int i = 0; i < packetSize; i++) {
+    if (!radioServer_->readNextByte(packet[i])) return;
+  }
+  queueRigToSerial(Cmd::Data, packet, packetSize);
+}
+
+bool KissClient::onRigTxBegin()
+{
+  startRxTimer_.cancel();
+  curRigTxPacketSize_ = 0;
+  radioServer_->startTransmit();
+  return true;
+}
+
+void KissClient::onRigTx(byte b)
+{
+  radioServer_->writeNextByte(b);
+  curRigTxPacketSize_++;
+}
+
+void KissClient::onRigTxEnd()
+{
+  radioServer_->writePacketSize(curRigTxPacketSize_);
+  radioServer_->transmit();
+  curRigTxPacketSize_ = 0;
+  startRxTimer_.in(txTailMs_, startRxTimer, this);
+}
+
+void KissClient::onRigPacket(const byte *packet, int packetLength)
+{
+  sendSignalReportEvent();
+}
+
+void KissClient::onSerialTx(byte b)
+{
+  bleSerial_.write(b);
+}
+
+void KissClient::onSerialTxEnd()
+{
+  bleSerial_.flush();
+}
+
+bool KissClient::onSerialRxHasData()
+{
+  return bleSerial_.connected() && bleSerial_.available() > 0;
+}
+
+bool KissClient::onSerialRx(byte *b)
+{
+  int rxByte = bleSerial_.read();
+  if (rxByte < 0) return false;
+  *b = (byte)rxByte;
+  return true;
+}
+
+void KissClient::onControlCommand(Cmd cmd, byte value)
+{
+  LOG_INFO("");
+  switch (cmd) {
+    case Cmd::P:
+      LOG_INFO("CSMA P:", value);
+      csmaP_ = value;
+      break;
+    case Cmd::SlotTime:
+      LOG_INFO("CSMA SlotTime:", value);
+      csmaSlotTime_ = (long)value * 10;
+      break;
+    case Cmd::TxDelay:
+      LOG_INFO("TX delay:", value);
+      txDelayMs_ = (long)value * 10;
+      break;
+    case Cmd::TxTail:
+      LOG_INFO("TX tail:", value);
+      txTailMs_ = (long)value * 10;
+      break;
+    default:
+      break;
+  }
+}
+
+void KissClient::onRadioControlCommand(const std::vector<byte> &command)
+{
+  if (command.size() != sizeof(SetHardware)) {
+    LOG_ERROR("Radio control command of wrong size", command.size());
+    return;
+  }
+  const SetHardware *hw = reinterpret_cast<const SetHardware *>(command.data());
+  RadioParams params;
+  params.freqRx = be32toh(hw->freqRx);
+  params.freqTx = be32toh(hw->freqTx);
+  params.modType = hw->modType;
+  params.pwr = (int16_t)be16toh(hw->pwr);
+  params.bw = be32toh(hw->bw);
+  params.sf = be16toh(hw->sf);
+  params.cr = be16toh(hw->cr);
+  params.sync = be16toh(hw->sync);
+  params.crc = hw->crc ? config_->LoraCrc_ : 0;
+  params.fskBitRate = (float)be32toh(hw->fskBitRate) / 1e3;
+  params.fskFreqDev = (float)be32toh(hw->fskFreqDev) / 1e3;
+  params.fskRxBw = (float)be32toh(hw->fskRxBw) / 1e3;
+
+  if ((params.freqRx < config_->LoraFreqMin_ || params.freqRx > config_->LoraFreqMax_) ||
+      (params.freqTx < config_->LoraFreqMin_ || params.freqTx > config_->LoraFreqMax_) ||
+      (params.modType != CFG_MOD_TYPE_LORA && params.modType != CFG_MOD_TYPE_FSK)) {
+    LOG_ERROR("Invalid radio parameters");
+    return;
+  }
+
+  LOG_INFO("Setting new radio parameters");
+  config_->LoraFreqRx = params.freqRx;
+  config_->LoraFreqTx = params.freqTx;
+  config_->ModType = params.modType;
+  config_->LoraPower = params.pwr;
+  config_->LoraBw = params.bw;
+  config_->LoraSf = params.sf;
+  config_->LoraCodingRate = params.cr;
+  config_->LoraSync_ = params.sync;
+  config_->LoraCrc_ = params.crc;
+  config_->FskBitRate = params.fskBitRate;
+  config_->FskFreqDev = params.fskFreqDev;
+  config_->FskRxBw = params.fskRxBw;
+
+  radioServer_->setRadioParams(params);
+}
+
+void KissClient::sendSignalReportEvent()
+{
+  SignalReport signalReport;
+  signalReport.rssi = htobe16((int16_t)radioServer_->getRssi());
+  signalReport.snr = htobe16((int16_t)(radioServer_->getSnr() * 100));
+  sendRigToSerial(Cmd::SignalReport, (const byte *)&signalReport, sizeof(signalReport));
+}
+
+bool KissClient::sendTelemetryTimer(void *param)
+{
+  static_cast<KissClient *>(param)->sendTelemetry();
+  return true;
+}
+
+void KissClient::sendTelemetry()
+{
+  float batVoltage = hwMonitor_->getBatteryVoltage();
+  Telemetry telemetry;
+  telemetry.batteryVoltage = htobe16((int16_t)(100 * batVoltage));
+  sendRigToSerial(Cmd::Telemetry, (const byte *)&telemetry, sizeof(telemetry));
+}
+
+void KissClient::onRebootCommand()
+{
+  LOG_INFO("KISS reboot requested");
+  ESP.restart();
+}
+
+} // LoraDv

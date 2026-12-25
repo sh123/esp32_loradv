@@ -1,14 +1,15 @@
-#include "audio/audio_task.h"
+#include "audio/audio_client.h"
+#include "hal/radio_server.h"
 
 #include "audio/audio_codec_codec2.h"
 #include "audio/audio_codec_opus.h"
 
 namespace LoraDv {
 
-AudioTask::AudioTask(std::shared_ptr<const Config> config, std::shared_ptr<PmService> pmService)
+AudioClient::AudioClient(std::shared_ptr<const Config> config, std::shared_ptr<PmService> pmService)
   : config_(config)
   , audioTaskHandle_(0)
-  , radioTask_(nullptr)
+  , radioServer_(nullptr)
   , pmService_(pmService)
   , dsp_(make_shared<Dsp>(config->AudioHpfCutoffHz_, config->AudioSampleRate_))
   , audioCodec_(nullptr)
@@ -27,20 +28,32 @@ AudioTask::AudioTask(std::shared_ptr<const Config> config, std::shared_ptr<PmSer
 {
 }
 
-void AudioTask::start(std::shared_ptr<RadioTask> radioTask)
+bool AudioClient::setup(std::shared_ptr<RadioServer> radioServer)
 {
-  radioTask_ = radioTask;
-  xTaskCreatePinnedToCore(&task, "AudioTask", CfgAudioTaskStack, this, CfgTaskPriority, &audioTaskHandle_, CfgCoreId);
+  radioServer_ = radioServer;
+  pmService_->setMaxCpuFrequency();
+  radioServer_->setPacketCallback([this]() { play(); });
+  return xTaskCreatePinnedToCore(&task, "AudioClient", CfgAudioTaskStack, this, CfgTaskPriority, &audioTaskHandle_, CfgCoreId) == pdPASS;
 }
 
-void AudioTask::changeVolume(int deltaVolume) 
+String AudioClient::getHeaderText() const
+{
+  return String(volume_);
+}
+
+String AudioClient::getStatusText(bool btnPressed) const
+{
+  return btnPressed ? "TX" : isPlaying_ ? "RX" : "--";
+}
+
+void AudioClient::changeEncoder(int deltaVolume) 
 {
   int newVolume = volume_ + deltaVolume;
   if (newVolume >= 0 && newVolume <= maxVolume_)
     setVolume(newVolume);
 }
 
-void AudioTask::installAudio(int bytesPerSample) const
+void AudioClient::installAudio(int bytesPerSample) const
 {
   // speaker
   i2s_config_t i2sSpeakerConfig = {
@@ -96,7 +109,7 @@ void AudioTask::installAudio(int bytesPerSample) const
   }
 }
 
-void AudioTask::uninstallAudio() const
+void AudioClient::uninstallAudio() const
 {
   i2s_stop(CfgAudioI2sSpkId);
   i2s_stop(CfgAudioI2sMicId);
@@ -104,7 +117,7 @@ void AudioTask::uninstallAudio() const
   i2s_driver_uninstall(CfgAudioI2sMicId);
 }
 
-void AudioTask::playTimerReset()
+void AudioClient::playTimerReset()
 {
   isPlaying_ = true;
   shouldUpdateScreen_ = true;
@@ -114,19 +127,19 @@ void AudioTask::playTimerReset()
   playTimerTask_ = playTimer_.in(CfgPlayCompletedDelayMs, playTimerEnter, this);
 }
 
-bool AudioTask::playTimerEnter(void *param)
+bool AudioClient::playTimerEnter(void *param)
 {
-  static_cast<AudioTask*>(param)->playTimer();
+  static_cast<AudioClient*>(param)->playTimer();
   return false;
 }
 
-void AudioTask::playTimer()
+void AudioClient::playTimer()
 {
   isPlaying_ = false;
   shouldUpdateScreen_ = true;
 }
 
-bool AudioTask::loop() 
+bool AudioClient::loop() 
 {
   playTimer_.tick();
   bool shouldUpdateScreen = shouldUpdateScreen_;
@@ -134,27 +147,28 @@ bool AudioTask::loop()
   return shouldUpdateScreen;
 }
 
-void AudioTask::setPtt(bool isPttOn) 
+void AudioClient::setPtt(bool isPttOn) 
 {
   isPttOn_ = isPttOn;
+  if (isPttOn) record();
 }
 
-void AudioTask::play() const
+void AudioClient::play() const
 {
   xTaskNotify(audioTaskHandle_, CfgAudioPlayBit, eSetBits);
 }
 
-void AudioTask::record() const
+void AudioClient::record() const
 {
-  radioTask_->startTransmit();
+  radioServer_->startTransmit();
   xTaskNotify(audioTaskHandle_, CfgAudioRecBit, eSetBits);
 }
 
-void AudioTask::task(void *param) {
-  static_cast<AudioTask*>(param)->audioTask();
+void AudioClient::task(void *param) {
+  static_cast<AudioClient*>(param)->audioTask();
 }
 
-void AudioTask::audioTask()
+void AudioClient::audioTask()
 {
   LOG_INFO("Audio task started");
   isRunning_ = true;
@@ -204,7 +218,7 @@ void AudioTask::audioTask()
   vTaskDelete(NULL);
 }
 
-void AudioTask::audioTaskPlay()
+void AudioClient::audioTaskPlay()
 {
   LOG_DEBUG("Playing audio");
   playTimerReset();
@@ -213,9 +227,9 @@ void AudioTask::audioTaskPlay()
   LOG_DEBUG("Target level is", targetLevel);
 
   // run till ptt is not pressed and radio has data
-  while (!isPttOn_ && radioTask_->hasData()) {
+  while (!isPttOn_ && radioServer_->hasData()) {
     byte packetSize;
-    if (!radioTask_->readPacketSize(packetSize)) {
+    if (!radioServer_->readPacketSize(packetSize)) {
       LOG_ERROR("Failed to read packet size");
       vTaskDelay(1);
       continue;
@@ -228,7 +242,7 @@ void AudioTask::audioTaskPlay()
 
       // read byte by byte from radio task
       byte b;
-      if (!radioTask_->readNextByte(b)) {
+      if (!radioServer_->readNextByte(b)) {
         LOG_ERROR("Failed to read next byte");
         vTaskDelay(1);
         continue;
@@ -249,7 +263,7 @@ void AudioTask::audioTaskPlay()
   } // while rx data available
 }
 
-void AudioTask::decodeAndPlay(int frameSize, int16_t targetLevel)
+void AudioClient::decodeAndPlay(int frameSize, int16_t targetLevel)
 {
   // decode in current codec
   int pcmFrameSize = audioCodec_->decode(pcmFrameBuffer_, encodedFrameBuffer_, frameSize);
@@ -272,7 +286,7 @@ void AudioTask::decodeAndPlay(int frameSize, int16_t targetLevel)
   }
 }
 
-void AudioTask::audioTaskRecord()
+void AudioClient::audioTaskRecord()
 {      
   LOG_DEBUG("Recording audio");
 
@@ -292,12 +306,12 @@ void AudioTask::audioTaskRecord()
     // perform packet transmission to radio
     if (shouldTransmit) {
       LOG_DEBUG("Recorded packet", packetSize);
-      if (!radioTask_->writePacketSize(packetSize)) {
+      if (!radioServer_->writePacketSize(packetSize)) {
         LOG_ERROR("Failed to write packet size");
         vTaskDelay(1);
         continue;
       }
-      radioTask_->transmit();
+      radioServer_->transmit();
       pmService_->lightSleepReset();
       packetSize = 0;
     }
@@ -319,8 +333,8 @@ void AudioTask::audioTaskRecord()
   // send remaining tail audio encoded samples if any
   if (packetSize > 0) {
       LOG_DEBUG("Recorded packet tail", packetSize);
-      if (radioTask_->writePacketSize(packetSize)) {
-        radioTask_->transmit();
+      if (radioServer_->writePacketSize(packetSize)) {
+        radioServer_->transmit();
         pmService_->lightSleepReset();
       } else {
         LOG_ERROR("Failed to write byte");
@@ -331,10 +345,10 @@ void AudioTask::audioTaskRecord()
   // stop mic and tell radio to switch to receive
   vTaskDelay(1);
   i2s_stop(CfgAudioI2sMicId);
-  radioTask_->startReceive();
+  radioServer_->startReceive();
 }
 
-int AudioTask::encodeAndQueue(int pcmFrameSize)
+int AudioClient::encodeAndQueue(int pcmFrameSize)
 {
   int16_t *pcmReadBuffer = pcmResampleBuffer_;
 
@@ -352,7 +366,7 @@ int AudioTask::encodeAndQueue(int pcmFrameSize)
   
   // transfer data to the radio packet queue without actual transmission
   for (int i = 0; i < encodedFrameSize; i++) {
-    radioTask_->writeNextByte(encodedFrameBuffer_[i]);
+    radioServer_->writeNextByte(encodedFrameBuffer_[i]);
   }
   return encodedFrameSize;
 }

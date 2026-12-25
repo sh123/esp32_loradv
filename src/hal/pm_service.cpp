@@ -7,36 +7,53 @@ PmService::PmService(std::shared_ptr<const Config> config, std::shared_ptr<Adafr
   , display_(display)
   , lightSleepTimerTask_(0)
   , isExitFromSleep_(false)
+  , isLightSleepEnabled_(true)
+  , isScreenOff_(false)
 {
-  lightSleepReset();
-}   
+}
+
+void PmService::setSleepCallbacks(std::function<void()> onSleepEnter, std::function<void()> onSleepExit)
+{
+  onSleepEnter_ = onSleepEnter;
+  onSleepExit_ = onSleepExit;
+}
 
 void PmService::lightSleepReset() 
 {
   LOG_DEBUG("Reset light sleep");
+  if (isScreenOff_) screenOn();
   if (lightSleepTimerTask_ != 0) {
     lightSleepTimer_.cancel(lightSleepTimerTask_);
   }
   lightSleepTimerTask_ = lightSleepTimer_.in(config_->PmSleepAfterMs, lightSleepEnterTimer, this);
 }
 
+void PmService::setLightSleepEnabled(bool enabled)
+{
+  if (isLightSleepEnabled_ == enabled) return;
+  isLightSleepEnabled_ = enabled;
+  LOG_INFO("Light sleep", enabled ? "enabled" : "disabled");
+  lightSleepReset();
+}
+
 bool PmService::lightSleepEnterTimer(void *param) 
 {
-  static_cast<PmService*>(param)->lightSleepEnter();
+  PmService* self = static_cast<PmService*>(param);
+  if (self->isLightSleepEnabled_) self->lightSleepEnter();
+  else self->screenOff();
   return false;
 }
 
 void PmService::lightSleepEnter(void) 
 {
   LOG_INFO("Entering light sleep");
+  if (onSleepEnter_) onSleepEnter_();
 
   // shutdown display
-  display_->clearDisplay();
-  display_->display();
+  screenOff();
 
 #if CFG_PM_OPTIMIZE_SLEEP == true
   #pragma message("Using optimized sleep mode")
-  display_->ssd1306_command(SSD1306_DISPLAYOFF);
 
   // set minimum frequency
   uint32_t savedCpuFrequencyMhz = getCpuFrequencyMhz();
@@ -53,13 +70,35 @@ void PmService::lightSleepEnter(void)
 #if CFG_PM_OPTIMIZE_SLEEP == true
   // restore frequency
   setCpuFrequencyMhz(savedCpuFrequencyMhz);
-
-  // start display
-  display_->display();
-  display_->ssd1306_command(SSD1306_DISPLAYON);
 #endif
+  // start display
+  screenOn();
+  if (onSleepExit_) onSleepExit_();
   LOG_INFO("Exiting light sleep");
   isExitFromSleep_ = true;
+}
+
+void PmService::screenOff()
+{
+  if (isScreenOff_) return;
+  LOG_INFO("Turning screen off");
+  display_->clearDisplay();
+  display_->display();
+#if CFG_PM_OPTIMIZE_SLEEP == true
+  display_->ssd1306_command(SSD1306_DISPLAYOFF);
+#endif
+  isScreenOff_ = true;
+}
+
+void PmService::screenOn()
+{
+  if (!isScreenOff_) return;
+  LOG_INFO("Waking screen");
+  display_->display();
+#if CFG_PM_OPTIMIZE_SLEEP == true
+  display_->ssd1306_command(SSD1306_DISPLAYON);
+#endif
+  isScreenOff_ = false;
 }
 
 esp_sleep_wakeup_cause_t PmService::lightSleepWait(uint64_t sleepTimeUs) const

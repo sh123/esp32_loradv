@@ -1,11 +1,11 @@
-#ifndef AUDIO_TASK_H
-#define AUDIO_TASK_H
+#ifndef AUDIO_CLIENT_H
+#define AUDIO_CLIENT_H
 
 #include <driver/i2s.h>
 #include <memory>
 #include <codec2.h>
 
-#include "hal/radio_task.h"
+#include "hal/radio_client.h"
 #include "settings/config.h"
 #include "hal/pm_service.h"
 #include "audio/audio_codec.h"
@@ -13,30 +13,29 @@
 
 namespace LoraDv {
 
-class RadioTask;
+class RadioServer;
 
-class AudioTask {
+class AudioClient : public RadioClient {
 
 public:
-  explicit AudioTask(std::shared_ptr<const Config> config, std::shared_ptr<PmService> pmService);
+  explicit AudioClient(std::shared_ptr<const Config> config, std::shared_ptr<PmService> pmService);
 
-  void start(std::shared_ptr<RadioTask> radioTask);
+  bool setup(std::shared_ptr<RadioServer> radioServer) override;
   inline void stop() { isRunning_ = false; }
-  bool loop();
+  bool loop() override;
 
-  void play() const; 
-  bool isPlaying() const { return isPlaying_; }
-  void record() const;
+  bool isPlaying() const override { return isPlaying_; }
+  String getHeaderText() const override;
+  String getStatusText(bool btnPressed) const override;
 
-  void setPtt(bool isPttOn);
+  void setPtt(bool isPttOn) override;
 
   inline void setVolume(int volume) { 
     if (volume >= 0 && volume <= maxVolume_) {
       volume_ = volume; 
     }
   }
-  void changeVolume(int deltaVolume);
-  inline int getVolume() const { return volume_; }
+  void changeEncoder(int deltaVolume) override;
 
 private:
   static constexpr int CfgCoreId = 0;                        // core id where task will run
@@ -62,6 +61,8 @@ private:
   void audioTask();
   void audioTaskPlay();
   void audioTaskRecord();
+  void play() const;
+  void record() const;
 
   void decodeAndPlay(int frameSize, int16_t targetLevel);
   int encodeAndQueue(int pcmFrameSize);
@@ -74,7 +75,7 @@ private:
   std::shared_ptr<const Config> config_;
   TaskHandle_t audioTaskHandle_;
 
-  std::shared_ptr<RadioTask> radioTask_;
+  std::shared_ptr<RadioServer> radioServer_;
   std::shared_ptr<PmService> pmService_;
 
   Timer<1> playTimer_;
@@ -101,4 +102,4 @@ private:
 
 }
 
-#endif // RADIO_TASK_H
+#endif // AUDIO_CLIENT_H

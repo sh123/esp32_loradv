@@ -11,7 +11,7 @@
 
 #include "settings/config.h"
 #include "settings/settings_menu_item.h"
-#include "hal/radio_task.h"
+#include "hal/radio_server.h"
 #include "utils/utils.h"
 
 using namespace std;

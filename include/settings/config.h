@@ -18,6 +18,14 @@ public:
 
   DebugLogLevel LogLevel;    // log level
 
+  // operating mode
+  int HtMode;           // 0 - HT, 1 - KISS BLE modem
+
+  // BLE KISS
+  const char* BtName;   // ble deviice name
+  uint32_t BtPassKey;   // ble pass key, e.g. 123456
+  int8_t BtBlePwr;      // ble power, e.g. 0 - 15 dbm
+
   // modulation type
   int ModType;          // 0 - lora, 1 - fsk
 

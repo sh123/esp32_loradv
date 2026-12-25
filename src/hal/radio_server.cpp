@@ -1,48 +1,49 @@
-#include "hal/radio_task.h"
+#include "hal/radio_server.h"
 
 namespace LoraDv {
 
-volatile bool RadioTask::isIsrEnabled_ = true;
-TaskHandle_t RadioTask::loraTaskHandle_;
+volatile bool RadioServer::isIsrEnabled_ = true;
+TaskHandle_t RadioServer::loraTaskHandle_;
+static portMUX_TYPE radioParamsMux = portMUX_INITIALIZER_UNLOCKED;
 
-RadioTask::RadioTask(std::shared_ptr<const Config> config)
+RadioServer::RadioServer(std::shared_ptr<const Config> config)
   : config_(config)
   , radioModule_(nullptr)
-  , audioTask_(nullptr)
   , cipher_(new ChaChaPoly())
   , isImplicitMode_(false)
   , isIsrInstalled_(false)
   , isRunning_(false)
   , shouldUpdateScreen_(false)
   , lastRssi_(0)
+  , lastSnr_(0)
+  , radioParams_()
 {
 }
 
-void RadioTask::start(std::shared_ptr<AudioTask> audioTask)
+bool RadioServer::setup()
 {
-  audioTask_ = audioTask;
   cipher_->setKey(config_->AudioPrivacyKey_, sizeof(config_->AudioPrivacyKey_));
-  xTaskCreatePinnedToCore(&task, "RadioTask", CfgRadioTaskStack, this, CfgTaskPriority, &loraTaskHandle_, CfgCoreId);
+  return xTaskCreatePinnedToCore(&task, "RadioServer", CfgRadioServerStack, this, CfgTaskPriority, &loraTaskHandle_, CfgCoreId) == pdPASS;
 }
 
-void RadioTask::setupRig(long loraFreq, long bw, int sf, int cr, int pwr, int sync, int crcBytes)
+void RadioServer::setupRig(const RadioParams& params)
 {
   LOG_INFO("Initializing LoRa");
-  LOG_INFO("Frequency:", loraFreq, "Hz");
-  LOG_INFO("Bandwidth:", bw, "Hz");
-  LOG_INFO("Spreading:", sf);
-  LOG_INFO("Coding rate:", cr);
-  LOG_INFO("Power:", pwr, "dBm");
-  LOG_INFO("Sync:", "0x" + String(sync, HEX));
-  LOG_INFO("CRC:", crcBytes);
-  LOG_INFO("Speed:", Utils::loraGetSpeed(sf, cr, bw), "bps");
-  LOG_INFO("Min level:", Utils::loraGetSnrLimit(sf, bw));
+  LOG_INFO("Frequency:", params.freqRx, "Hz");
+  LOG_INFO("Bandwidth:", params.bw, "Hz");
+  LOG_INFO("Spreading:", params.sf);
+  LOG_INFO("Coding rate:", params.cr);
+  LOG_INFO("Power:", params.pwr, "dBm");
+  LOG_INFO("Sync:", "0x" + String(params.sync, HEX));
+  LOG_INFO("CRC:", params.crc);
+  LOG_INFO("Speed:", Utils::loraGetSpeed(params.sf, params.cr, params.bw), "bps");
+  LOG_INFO("Min level:", Utils::loraGetSnrLimit(params.sf, params.bw));
   radioModule_ = std::make_shared<MODULE_NAME>(new Module(config_->LoraPinSs_, config_->LoraPinA_, config_->LoraPinRst_, config_->LoraPinB_));
-  int state = radioModule_->begin((float)loraFreq / 1e6, (float)bw / 1e3, sf, cr, sync, pwr);
+  int state = radioModule_->begin((float)params.freqRx / 1e6, (float)params.bw / 1e3, params.sf, params.cr, params.sync, params.pwr);
   if (state != RADIOLIB_ERR_NONE) {
     LOG_ERROR("Radio start error:", state);
   }
-  radioModule_->setCRC(crcBytes);
+  radioModule_->setCRC(params.crc);
   radioModule_->setPreambleLength(config_->LoraPreambleLen_);
 #ifdef USE_SX126X
     #pragma message("Using SX126X")
@@ -62,21 +63,21 @@ void RadioTask::setupRig(long loraFreq, long bw, int sf, int cr, int pwr, int sy
   LOG_INFO("LoRa initialized");
 }
 
-void RadioTask::setupRigFsk(long freq, float bitRate, float freqDev, float rxBw, int pwr, byte shaping)
+void RadioServer::setupRigFsk(const RadioParams& params)
 {
   LOG_INFO("Initializing FSK");
-  LOG_INFO("Frequency:", freq, "Hz");
-  LOG_INFO("Bit rate:", bitRate, "kbps");
-  LOG_INFO("Deviation:", freqDev, "kHz");
-  LOG_INFO("Bandwidth:", rxBw, "kHz");
-  LOG_INFO("Power:", pwr, "dBm");
-  LOG_INFO("Shaping:", shaping);
+  LOG_INFO("Frequency:", params.freqRx, "Hz");
+  LOG_INFO("Bit rate:", params.fskBitRate, "kbps");
+  LOG_INFO("Deviation:", params.fskFreqDev, "kHz");
+  LOG_INFO("Bandwidth:", params.fskRxBw, "kHz");
+  LOG_INFO("Power:", params.pwr, "dBm");
+  LOG_INFO("Shaping:", config_->FskShaping);
   radioModule_ = make_shared<MODULE_NAME>(new Module(config_->LoraPinSs_, config_->LoraPinA_, config_->LoraPinRst_, config_->LoraPinB_));
-  int state = radioModule_->beginFSK((float)freq / 1e6, bitRate, freqDev, rxBw, pwr);
+  int state = radioModule_->beginFSK((float)params.freqRx / 1e6, params.fskBitRate, params.fskFreqDev, params.fskRxBw, params.pwr);
   if (state != RADIOLIB_ERR_NONE) {
     LOG_ERROR("Radio start error:", state);
   }
-  radioModule_->setDataShaping(shaping);
+  radioModule_->setDataShaping(config_->FskShaping);
 #ifdef USE_SX126X
     LOG_INFO("Using SX126X module");
     radioModule_->setRfSwitchPins(config_->LoraPinSwitchRx_, config_->LoraPinSwitchTx_);
@@ -92,78 +93,127 @@ void RadioTask::setupRigFsk(long freq, float bitRate, float freqDev, float rxBw,
   LOG_INFO("FSK initialized");
 }
 
-void RadioTask::setFreq(long loraFreq) const 
+void RadioServer::setFreq(long loraFreq) const 
 {
   radioModule_->setFrequency((float)loraFreq / (float)1e6);
 }
 
-bool RadioTask::hasData() const 
+void RadioServer::setRadioParams(const RadioParams& params)
+{
+  portENTER_CRITICAL(&radioParamsMux);
+  radioParams_ = params;
+  portEXIT_CRITICAL(&radioParamsMux);
+  xTaskNotify(loraTaskHandle_, CfgRadioSetupBit, eSetBits);
+}
+
+void RadioServer::rigTaskSetupRadio()
+{
+  RadioParams params;
+  portENTER_CRITICAL(&radioParamsMux);
+  params = radioParams_;
+  portEXIT_CRITICAL(&radioParamsMux);
+
+  LOG_INFO("Reconfiguring radio");
+  isIsrEnabled_ = false;
+  if (radioModule_) {
+#ifdef USE_SX126X
+    radioModule_->clearDio1Action();
+#else
+    radioModule_->clearDio0Action();
+#endif
+    radioModule_->sleep();
+  }
+  if (params.modType == CFG_MOD_TYPE_FSK) {
+    setupRigFsk(params);
+  } else {
+    setupRig(params);
+  }
+  rigTaskStartReceive();
+}
+
+bool RadioServer::hasData() const 
 {
   return radioRxQueue_.index.size() > 0;
 }
 
-bool RadioTask::readPacketSize(byte &packetSize)
+bool RadioServer::readPacketSize(byte &packetSize)
 {
   if (!hasData()) return false;
   packetSize = radioRxQueue_.index.shift();
   return true;
 }
 
-bool RadioTask::readNextByte(byte &b)
+bool RadioServer::readNextByte(byte &b)
 {
   if (radioRxQueue_.data.size() == 0) return false;
   b = radioRxQueue_.data.shift();
   return true;
 }
 
-bool RadioTask::writePacketSize(byte packetSize)
+bool RadioServer::writePacketSize(byte packetSize)
 {
   return radioTxQueue_.index.push(packetSize);
 }
 
-bool RadioTask::writeNextByte(byte b) 
+bool RadioServer::writeNextByte(byte b) 
 {
   return radioTxQueue_.data.push(b);
 }
 
-IRAM_ATTR void RadioTask::onRigIsrRxPacket() 
+IRAM_ATTR void RadioServer::onRigIsrRxPacket() 
 {
   if (!isIsrEnabled_) return;
   BaseType_t xHigherPriorityTaskWoken;
   xTaskNotifyFromISR(loraTaskHandle_, CfgRadioRxBit, eSetBits, &xHigherPriorityTaskWoken);
 }
 
-void RadioTask::task(void *param)
+void RadioServer::task(void *param)
 {
-  reinterpret_cast<RadioTask*>(param)->rigTask();
+  reinterpret_cast<RadioServer*>(param)->rigTask();
 }
 
-void RadioTask::startTransmit() const
+void RadioServer::startTransmit() const
 {
   xTaskNotify(loraTaskHandle_, CfgRadioTxStartBit, eSetBits);
 }
 
-void RadioTask::startReceive() const
+void RadioServer::startReceive() const
 {
   xTaskNotify(loraTaskHandle_, CfgRadioRxStartBit, eSetBits);
 }
 
-void RadioTask::transmit() const
+void RadioServer::transmit() const
 {
   xTaskNotify(loraTaskHandle_, CfgRadioTxBit, eSetBits);
 }
 
-void RadioTask::rigTask() 
+void RadioServer::rigTask() 
 {
   LOG_INFO("Radio task started");
   isRunning_ = true;
 
-  if (config_->ModType == CFG_MOD_TYPE_LORA) {
-    setupRig(config_->LoraFreqRx, config_->LoraBw, config_->LoraSf, 
-      config_->LoraCodingRate, config_->LoraPower, config_->LoraSync_, config_->LoraCrc_);
-  } else {
-    setupRigFsk(config_->LoraFreqRx, config_->FskBitRate, config_->FskFreqDev,
-      config_->FskRxBw, config_->LoraPower, config_->FskShaping);
+  {
+    RadioParams params;
+    params.freqRx = config_->LoraFreqRx;
+    params.freqTx = config_->LoraFreqTx;
+    params.modType = config_->ModType;
+    params.bw = config_->LoraBw;
+    params.sf = config_->LoraSf;
+    params.cr = config_->LoraCodingRate;
+    params.pwr = config_->LoraPower;
+    params.sync = config_->LoraSync_;
+    params.crc = config_->LoraCrc_;
+    params.fskBitRate = config_->FskBitRate;
+    params.fskFreqDev = config_->FskFreqDev;
+    params.fskRxBw = config_->FskRxBw;
+    portENTER_CRITICAL(&radioParamsMux);
+    radioParams_ = params;
+    portEXIT_CRITICAL(&radioParamsMux);
+    if (params.modType == CFG_MOD_TYPE_FSK) {
+      setupRigFsk(params);
+    } else {
+      setupRig(params);
+    }
   }
 
   int32_t seed = radioModule_->random(0x7FFFFFFF);
@@ -180,17 +230,19 @@ void RadioTask::rigTask()
     xTaskNotifyWaitIndexed(0, 0x00, ULONG_MAX, &cmdBits, portMAX_DELAY);
 
     LOG_DEBUG("Radio task bits", cmdBits);
+    if (cmdBits & CfgRadioSetupBit) {
+      rigTaskSetupRadio();
+    }
+    if (cmdBits & CfgRadioTxStartBit) {
+      rigTaskStartTransmit();
+    }
     if (cmdBits & CfgRadioRxBit) {
       rigTaskReceive(packetBuf, tmpBuf);
-    }
-    else if (cmdBits & CfgRadioTxBit) {
+    } else if (cmdBits & CfgRadioTxBit) {
       rigTaskTransmit(packetBuf, tmpBuf);
-    } 
+    }
     if (cmdBits & CfgRadioRxStartBit) {
       rigTaskStartReceive();
-    }
-    else if (cmdBits & CfgRadioTxStartBit) {
-      rigTaskStartTransmit();
     }
   } 
 
@@ -200,14 +252,14 @@ void RadioTask::rigTask()
   vTaskDelete(NULL);
 }
 
-bool RadioTask::loop() 
+bool RadioServer::loop() 
 {
   bool shouldUpdateScreen = shouldUpdateScreen_;
   shouldUpdateScreen_ = false;
   return shouldUpdateScreen;
 }
 
-void RadioTask::rigTaskStartReceive() 
+void RadioServer::rigTaskStartReceive() 
 {
   LOG_INFO("Start receive");
   if (isHalfDuplex()) setFreq(config_->LoraFreqRx);
@@ -219,20 +271,21 @@ void RadioTask::rigTaskStartReceive()
   isIsrEnabled_ = true;
 }
 
-void RadioTask::rigTaskStartTransmit() 
+void RadioServer::rigTaskStartTransmit() 
 {
   LOG_INFO("Start transmit");
   isIsrEnabled_ = false;
   if (isHalfDuplex()) setFreq(config_->LoraFreqTx);
 }
 
-void RadioTask::rigTaskReceive(byte *packetBuf, byte *tmpBuf) 
+void RadioServer::rigTaskReceive(byte *packetBuf, byte *tmpBuf) 
 {
   int packetSize = radioModule_->getPacketLength();
   bool isValidPacket = packetSize <= CfgRadioPacketBufLen;
+  bool usePrivacy = config_->AudioEnPriv && config_->HtMode == CFG_MODE_HT;
 
   // should be larger than iv and tag length if privacy enabled
-  if (config_->AudioEnPriv)
+  if (usePrivacy)
     isValidPacket &= packetSize > CfgIvSize + CfgAuthTagSize;
 
   if (isValidPacket) {
@@ -242,7 +295,7 @@ void RadioTask::rigTaskReceive(byte *packetBuf, byte *tmpBuf)
     if (state == RADIOLIB_ERR_NONE) {
       byte *receiveBuf = packetBuf;
       // if privacy enabled
-      if (config_->AudioEnPriv) {
+      if (usePrivacy) {
         isValidPacket = decryptPacket(packetBuf, tmpBuf, packetSize, packetSize);
         receiveBuf = tmpBuf;
       }
@@ -253,7 +306,7 @@ void RadioTask::rigTaskReceive(byte *packetBuf, byte *tmpBuf)
           radioRxQueue_.data.push(receiveBuf[i]);
         }
         radioRxQueue_.index.push(packetSize);
-        audioTask_->play();
+        if (packetCallback_) packetCallback_();
       } else {
         LOG_ERROR("Invalid packet was received");
       }
@@ -261,6 +314,7 @@ void RadioTask::rigTaskReceive(byte *packetBuf, byte *tmpBuf)
       LOG_ERROR("Read data error:", state);
     }
     lastRssi_ = radioModule_->getRSSI();
+    lastSnr_ = (config_->ModType == CFG_MOD_TYPE_LORA) ? radioModule_->getSNR() : 0;
   } else {
     LOG_ERROR("Wrong incoming packet size:", packetSize);
   }
@@ -271,7 +325,7 @@ void RadioTask::rigTaskReceive(byte *packetBuf, byte *tmpBuf)
   }
 }
 
-void RadioTask::rigTaskTransmit(byte *packetBuf, byte *tmpBuf) 
+void RadioServer::rigTaskTransmit(byte *packetBuf, byte *tmpBuf) 
 {
   // while there are no more packets
   while (radioTxQueue_.index.size() > 0) {
@@ -292,7 +346,7 @@ void RadioTask::rigTaskTransmit(byte *packetBuf, byte *tmpBuf)
     }
     byte *sendBuf = packetBuf;
     // if privacy enabled
-    if (config_->AudioEnPriv) {
+    if (config_->AudioEnPriv && config_->HtMode == CFG_MODE_HT) {
       encryptPacket(packetBuf, tmpBuf, txBytesCnt, txBytesCnt);
       sendBuf = tmpBuf;
     }
@@ -307,7 +361,7 @@ void RadioTask::rigTaskTransmit(byte *packetBuf, byte *tmpBuf)
   }
 }
 
-void RadioTask::encryptPacket(byte *inBuf, byte *outBuf, int inBufSize, int& outBufSize) 
+void RadioServer::encryptPacket(byte *inBuf, byte *outBuf, int inBufSize, int& outBufSize) 
 {
   int curOutBufSize = inBufSize;
   // generate iv and include it into payload head
@@ -322,7 +376,7 @@ void RadioTask::encryptPacket(byte *inBuf, byte *outBuf, int inBufSize, int& out
   outBufSize = curOutBufSize;
 }
 
-bool RadioTask::decryptPacket(byte *inBuf, byte *outBuf, int inBufSize, int& outBufSize) 
+bool RadioServer::decryptPacket(byte *inBuf, byte *outBuf, int inBufSize, int& outBufSize) 
 {
   int curOutBufSize = inBufSize - (CfgIvSize + CfgAuthTagSize);
   // set iv from the packet and decrypt

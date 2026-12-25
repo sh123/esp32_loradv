@@ -1,8 +1,10 @@
-#ifndef RADIO_TASK_H
-#define RADIO_TASK_H
+#ifndef RADIO_SERVER_H
+#define RADIO_SERVER_H
 #include <Arduino.h>
+#include <functional>
 #include <memory>
 #include <RadioLib.h>
+#define CIRCULAR_BUFFER_INT_SAFE
 #include <CircularBuffer.hpp>
 #include <ChaChaPoly.h>
 #include <esp_random.h>
@@ -11,26 +13,43 @@
 #include <DebugLog.h>
 
 #include "settings/config.h"
-#include "audio/audio_task.h"
 #include "utils/utils.h"
 #include "settings/settings_menu.h"
 
 namespace LoraDv {
 
-class AudioTask;
+struct RadioParams {
+  long freqRx;
+  long freqTx;
+  int modType;
+  long bw;
+  int sf;
+  int cr;
+  int pwr;
+  int sync;
+  int crc;
+  float fskBitRate;
+  float fskFreqDev;
+  float fskRxBw;
+};
 
-class RadioTask {
+class RadioServer {
 
 public:
-  explicit RadioTask(std::shared_ptr<const Config> config);
+  explicit RadioServer(std::shared_ptr<const Config> config);
 
-  void start(std::shared_ptr<AudioTask> audioTask);
+  using PacketCallback = std::function<void()>;
+
+  bool setup();
   inline void stop() { isRunning_ = false; }
   bool loop();
 
+  inline void setPacketCallback(PacketCallback callback) { packetCallback_ = callback; }
   void setFreq(long freq) const;
+  void setRadioParams(const RadioParams& params);
   inline bool isHalfDuplex() const { return config_->LoraFreqTx != config_->LoraFreqRx; }
   inline float getRssi() const { return lastRssi_; }
+  inline float getSnr() const { return lastSnr_; }
 
   bool hasData() const;
   bool readPacketSize(byte &packetSize);
@@ -42,6 +61,9 @@ public:
   
   bool writePacketSize(byte packetSize);
   bool writeNextByte(byte b);
+  inline bool hasTxQueueSpace(int bytes) const {
+    return radioTxQueue_.data.available() >= bytes && !radioTxQueue_.index.isFull();
+  }
 
 private:
   static constexpr int CfgCoreId = 1;                   // core id where task will run
@@ -53,21 +75,23 @@ private:
   static constexpr uint32_t CfgRadioRxBit = 0x01;       // task bit for rx
   static constexpr uint32_t CfgRadioTxBit = 0x02;       // task bit for tx
   static constexpr uint32_t CfgRadioRxStartBit = 0x04;  // task bit for start rx
+  static constexpr uint32_t CfgRadioSetupBit = 0x08;    // task bit for radio reconfiguration
   static constexpr uint32_t CfgRadioTxStartBit = 0x10;  // task bit for start tx
 
-  static constexpr int CfgRadioTaskStack = 4096;        // task stack size
+  static constexpr int CfgRadioServerStack = 4096;        // task stack size
   static constexpr size_t CfgIvSize = 12;               // IV/nonce, initialization vector size
   static constexpr size_t CfgAuthTagSize = 16;          // auth tag size
 
 private:
-  void setupRig(long freq, long bw, int sf, int cr, int pwr, int sync, int crcBytes);
-  void setupRigFsk(long freq, float bitRate, float freqDev, float rxBw, int pwr, byte shaping);
+  void setupRig(const RadioParams& params);
+  void setupRigFsk(const RadioParams& params);
 
   static IRAM_ATTR void onRigIsrRxPacket();
 
   static void task(void *param);
 
   void rigTask();
+  void rigTaskSetupRadio();
   void rigTaskReceive(byte *packetBuf, byte *tmpBuf);
   void rigTaskTransmit(byte *packetBuf, byte *tmpBuf);
   void rigTaskStartReceive();
@@ -79,7 +103,7 @@ private:
   std::shared_ptr<const Config> config_;
 
   std::shared_ptr<MODULE_NAME> radioModule_;
-  std::shared_ptr<AudioTask> audioTask_;
+  PacketCallback packetCallback_;
 
   std::shared_ptr<ChaChaPoly> cipher_;
 
@@ -99,8 +123,10 @@ private:
   volatile bool isRunning_;
   volatile bool shouldUpdateScreen_;
   float lastRssi_;
+  float lastSnr_;
+  RadioParams radioParams_;
 };
 
 }
 
-#endif // RADIO_TASK_H
+#endif // RADIO_SERVER_H

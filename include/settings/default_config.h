@@ -9,6 +9,27 @@
 // saved settings version, increment to load new settings
 #define CFG_VERSION                 10
 
+// operating mode
+#define CFG_MODE_HT                 0
+#define CFG_MODE_KISS               1
+#ifndef CFG_MODE
+#define CFG_MODE                    CFG_MODE_HT
+#endif
+
+// BLE KISS
+#ifndef CFG_BT_NAME
+#define CFG_BT_NAME                 "ht"
+#endif
+#ifndef CFG_BT_NAME_MAC_SUFFIX
+#define CFG_BT_NAME_MAC_SUFFIX      true
+#endif
+#ifndef CFG_BT_PASSKEY
+#define CFG_BT_PASSKEY              123456
+#endif
+#ifndef CFG_BT_BLE_PWR
+#define CFG_BT_BLE_PWR              0
+#endif
+
 // define in variant.h file if SX126X is in use
 //#define USE_SX126X
 
@@ -23,6 +44,7 @@
 
 // USB serial logging
 // set to DebugLogLevel::LVL_TRACE for packet logging
+// set to DebugLogLevel::LVL_INFO for minimal logging
 // set to DebugLogLevel::LVL_NONE to disable logging
 #ifndef CFG_LOG_LEVEL
 #define CFG_LOG_LEVEL               DebugLogLevel::LVL_INFO

@@ -19,6 +19,14 @@ void Config::InitializeDefault()
   // log level
   LogLevel = CFG_LOG_LEVEL;
 
+  // operating mode
+  HtMode = CFG_MODE;
+
+  // BLE KISS
+  BtName = CFG_BT_NAME;
+  BtPassKey = CFG_BT_PASSKEY;
+  BtBlePwr = CFG_BT_BLE_PWR;
+
   // modulation type
   ModType = CFG_MOD_TYPE;
   
@@ -238,6 +246,15 @@ void Config::Load()
   } else {
     prefs_.putInt(N(AudioCodec), AudioCodec);
   }
+  if (prefs_.isKey(N(HtMode))) {
+    HtMode = prefs_.getInt(N(HtMode));
+    if (HtMode != CFG_MODE_HT && HtMode != CFG_MODE_KISS) {
+      HtMode = CFG_MODE_HT;
+      prefs_.putInt(N(HtMode), HtMode);
+    }
+  } else {
+    prefs_.putInt(N(HtMode), HtMode);
+  }
 
   prefs_.end();
   LOG_INFO("Settings are loaded");
@@ -269,6 +286,7 @@ void Config::Save()
   prefs_.putInt(N(AudioOpusRate), AudioOpusRate);
   prefs_.putInt(N(AudioOpusPcmLen), AudioOpusPcmLen);
   prefs_.putInt(N(AudioCodec), AudioCodec);
+  prefs_.putInt(N(HtMode), HtMode);
   prefs_.end();
   LOG_INFO("Saved settings");
 }

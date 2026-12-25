@@ -30,6 +30,10 @@ Supports next features:
 - Settings menu on long encoder button click, allows to change frequency and other parameters
 - Output power tunable from settings from ~1mW (for ISM toy usage) up to 2W (for amateur radio experiments)
 - Experimental no warranty privacy option for ISM low power usage (⚠ **check your country regulations if it is allowed by the ISM band plan before experimenting as it might be illegal in some countries**), it is based on [ChaCha20-Poly1305](https://en.wikipedia.org/wiki/ChaCha20-Poly1305) stream cypher provided by [rwheater/Crypto](https://github.com/rweather/arduinolibs) library, it is comparable to AES256, uses 256 bits key, provides message authentication, but should have lower CPU requirements and power usage.
+- KISS BLE modem mode (selectable in settings) to use the radio as a raw LoRa/FSK KISS modem with an external application
+
+## KISS BLE modem mode
+Select `1.Mode` -> `KISS` in the settings menu (long press of the encoder button) and choose `Save Settings` to apply. In this mode the device advertises over BLE as `ht` (or `ht_XXXX` with the last 2 bytes of the chip MAC in hex when `CFG_BT_NAME_MAC_SUFFIX` is enabled in `default_config.h`, to distinguish multiple devices) with passkey `123456` and exposes the same KISS service/characteristic UUIDs as `esp32_loraprs`. Packets received from the radio are sent as KISS Data frames over BLE, and packets to transmit come from KISS Data frames sent by the external application. The internal microphone/speaker audio path and HT privacy encryption are disabled, so KISS frames are carried raw; the PTT button only wakes/refreshes the screen and does not start a transmission.
 
 Planned features/ideas:
 - Frequency split repeater mode, where two transceivers will be linked using espnow, so one will receive voice on RX frequency and then send packet using espnow to second transmitter which will receive packet using espnow and re-transmit it on TX frequency, this way receiver and transmitter could be positioned further apart with separate antennas thus eliminating need for duplexer

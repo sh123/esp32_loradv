@@ -8,6 +8,8 @@ SettingsMenu::SettingsMenu(std::shared_ptr<Config> config)
   , isValueSelected_(false)
 {
   int i = 0;
+  // mode
+  items_.push_back(std::make_shared<SettingsModeItem>(config, ++i));
   // frequency
   items_.push_back(std::make_shared<SettingsLoraFreqStepItem>(config, ++i));
   items_.push_back(std::make_shared<SettingsLoraFreqRxItem>(config, ++i));
