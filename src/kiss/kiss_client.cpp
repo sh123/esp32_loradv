@@ -47,6 +47,10 @@ bool KissClient::loop()
   bool isConnected = bleSerial_.connected();
   if (isConnected != isConnectedState_) {
     isConnectedState_ = isConnected;
+    if (!isConnected) {
+      LOG_INFO("BLE client disconnected");
+      radioServer_->setDefaultRadioParams();
+    }
     pmService_->setLightSleepEnabled(!isConnected);
     updated = true;
   }
@@ -193,19 +197,6 @@ void KissClient::onRadioControlCommand(const std::vector<byte> &command)
   }
 
   LOG_INFO("Setting new radio parameters");
-  config_->LoraFreqRx = params.freqRx;
-  config_->LoraFreqTx = params.freqTx;
-  config_->ModType = params.modType;
-  config_->LoraPower = params.pwr;
-  config_->LoraBw = params.bw;
-  config_->LoraSf = params.sf;
-  config_->LoraCodingRate = params.cr;
-  config_->LoraSync_ = params.sync;
-  config_->LoraCrc_ = params.crc;
-  config_->FskBitRate = params.fskBitRate;
-  config_->FskFreqDev = params.fskFreqDev;
-  config_->FskRxBw = params.fskRxBw;
-
   radioServer_->setRadioParams(params);
 }
 

@@ -46,7 +46,10 @@ public:
 
   inline void setPacketCallback(PacketCallback callback) { packetCallback_ = callback; }
   void setFreq(long freq) const;
+
+  void setDefaultRadioParams();
   void setRadioParams(const RadioParams& params);
+
   inline bool isHalfDuplex() const { return config_->LoraFreqTx != config_->LoraFreqRx; }
   inline float getRssi() const { return lastRssi_; }
   inline float getSnr() const { return lastSnr_; }
@@ -124,6 +127,7 @@ private:
   volatile bool shouldUpdateScreen_;
   float lastRssi_;
   float lastSnr_;
+  RadioParams curRadioParams_;
   RadioParams radioParams_;
 };
 

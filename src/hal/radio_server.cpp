@@ -17,6 +17,7 @@ RadioServer::RadioServer(std::shared_ptr<const Config> config)
   , lastRssi_(0)
   , lastSnr_(0)
   , radioParams_()
+  , curRadioParams_()
 {
 }
 
@@ -98,10 +99,15 @@ void RadioServer::setFreq(long loraFreq) const
   radioModule_->setFrequency((float)loraFreq / (float)1e6);
 }
 
+void RadioServer::setDefaultRadioParams()
+{
+  setRadioParams(radioParams_);
+}
+
 void RadioServer::setRadioParams(const RadioParams& params)
 {
   portENTER_CRITICAL(&radioParamsMux);
-  radioParams_ = params;
+  curRadioParams_ = params;
   portEXIT_CRITICAL(&radioParamsMux);
   xTaskNotify(loraTaskHandle_, CfgRadioSetupBit, eSetBits);
 }
@@ -110,7 +116,7 @@ void RadioServer::rigTaskSetupRadio()
 {
   RadioParams params;
   portENTER_CRITICAL(&radioParamsMux);
-  params = radioParams_;
+  params = curRadioParams_;
   portEXIT_CRITICAL(&radioParamsMux);
 
   LOG_INFO("Reconfiguring radio");
@@ -192,28 +198,27 @@ void RadioServer::rigTask()
   LOG_INFO("Radio task started");
   isRunning_ = true;
 
-  {
-    RadioParams params;
-    params.freqRx = config_->LoraFreqRx;
-    params.freqTx = config_->LoraFreqTx;
-    params.modType = config_->ModType;
-    params.bw = config_->LoraBw;
-    params.sf = config_->LoraSf;
-    params.cr = config_->LoraCodingRate;
-    params.pwr = config_->LoraPower;
-    params.sync = config_->LoraSync_;
-    params.crc = config_->LoraCrc_;
-    params.fskBitRate = config_->FskBitRate;
-    params.fskFreqDev = config_->FskFreqDev;
-    params.fskRxBw = config_->FskRxBw;
-    portENTER_CRITICAL(&radioParamsMux);
-    radioParams_ = params;
-    portEXIT_CRITICAL(&radioParamsMux);
-    if (params.modType == CFG_MOD_TYPE_FSK) {
-      setupRigFsk(params);
-    } else {
-      setupRig(params);
-    }
+  RadioParams params;
+  params.freqRx = config_->LoraFreqRx;
+  params.freqTx = config_->LoraFreqTx;
+  params.modType = config_->ModType;
+  params.bw = config_->LoraBw;
+  params.sf = config_->LoraSf;
+  params.cr = config_->LoraCodingRate;
+  params.pwr = config_->LoraPower;
+  params.sync = config_->LoraSync_;
+  params.crc = config_->LoraCrc_;
+  params.fskBitRate = config_->FskBitRate;
+  params.fskFreqDev = config_->FskFreqDev;
+  params.fskRxBw = config_->FskRxBw;
+  portENTER_CRITICAL(&radioParamsMux);
+  curRadioParams_ = params;
+  radioParams_ = params;
+  portEXIT_CRITICAL(&radioParamsMux);
+  if (params.modType == CFG_MOD_TYPE_FSK) {
+    setupRigFsk(params);
+  } else {
+    setupRig(params);
   }
 
   int32_t seed = radioModule_->random(0x7FFFFFFF);
