@@ -12,8 +12,23 @@
 // operating mode
 #define CFG_MODE_HT                 0
 #define CFG_MODE_KISS               1
+#define CFG_MODE_R2E                2
+#define CFG_MODE_E2R                3
 #ifndef CFG_MODE
 #define CFG_MODE                    CFG_MODE_HT
+#endif
+
+// ESP-NOW (static config, shared by all paired devices)
+#ifndef CFG_ESPNOW_KEY
+#define CFG_ESPNOW_KEY \
+byte EspNowKey[32] = {0x9a,0x31,0xd4,0x0c,0x7e,0xf2,0x6b,0x58,0x13,0xcc,0x81,0x0f,0x60,0xa7,0x2e,0x94,\
+                      0x4d,0xb5,0x19,0x73,0xe0,0x3f,0x26,0xab,0xc8,0x57,0x8e,0x02,0x71,0xda,0x45,0xf9}
+#endif
+#ifndef CFG_ESPNOW_POWER_DB
+#define CFG_ESPNOW_POWER_DB         10          // TX power in dBm, valid range 2..20 dBm (converted to 0.25 dBm units for esp_wifi_set_max_tx_power)
+#endif
+#ifndef CFG_ESPNOW_CHANNEL
+#define CFG_ESPNOW_CHANNEL          6           // WiFi channel, must match on paired devices
 #endif
 
 // BLE KISS
@@ -27,7 +42,7 @@
 #define CFG_BT_PASSKEY              123456
 #endif
 #ifndef CFG_BT_BLE_PWR
-#define CFG_BT_BLE_PWR              0
+#define CFG_BT_BLE_PWR              5
 #endif
 
 // define in variant.h file if SX126X is in use
@@ -219,7 +234,7 @@
 #define CFG_AUDIO_CODEC2_MODE       CODEC2_MODE_1200
 #endif
 #ifndef CFG_AUDIO_MAX_PKT_SIZE
-#define CFG_AUDIO_MAX_PKT_SIZE      48          // maximum super frame size
+#define CFG_AUDIO_MAX_PKT_SIZE      64          // maximum super frame size
 #endif
 #ifndef CFG_AUDIO_MAX_VOL
 #define CFG_AUDIO_MAX_VOL           30          // maximum volume
@@ -239,13 +254,6 @@
 // audio, experimental 
 #ifndef CFG_AUDIO_ENABLE_PRIVACY
 #define CFG_AUDIO_ENABLE_PRIVACY    false
-#endif
-
-// keys must be randomly generated using true random generator and re-generated as often as possible
-#ifndef CFG_AUDIO_PRIVACY_KEY 
-#define CFG_AUDIO_PRIVACY_KEY \
-byte AudioPrivacyKey[32] = {0xe7,0x5c,0xf0,0x43,0x80,0xec,0x45,0x93,0xe8,0x3b,0xfb,0x72,0x22,0x40,0x19,0x57,\
-                            0x6c,0xde,0x05,0x00,0xff,0x88,0x12,0x42,0x20,0xf2,0x89,0x9d,0x7f,0x57,0xee,0xd6}
 #endif
 
 #endif // DEFAULT_CONFIG_H

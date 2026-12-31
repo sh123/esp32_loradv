@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <bootloader_random.h>
 #include <memory>
 
 #include "service.h"
@@ -13,6 +14,8 @@ std::shared_ptr<Service> service_;
 void setup() {
   Serial.begin(SERIAL_BAUD_RATE);
   while (!Serial);
+
+  bootloader_random_enable();
 
   config_ = std::make_shared<Config>();
   config_->Load();

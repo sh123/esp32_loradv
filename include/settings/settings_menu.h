@@ -18,9 +18,12 @@ using namespace std;
 
 namespace LoraDv {
 
+class EspNowKeyExchange;
+
 class SettingsMenu {
 public:
-  SettingsMenu(std::shared_ptr<Config> config);
+  SettingsMenu(std::shared_ptr<Config> config,
+    std::shared_ptr<EspNowKeyExchange> keyExchange = nullptr);
 
   void draw(std::shared_ptr<Adafruit_SSD1306> display);
 

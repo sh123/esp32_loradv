@@ -24,7 +24,7 @@ class BLESerialServerCallbacks : public NimBLEServerCallbacks {
 
   uint32_t onPassKeyDisplay() override {
     LOG_INFO("Passkey requested");
-    return bleSerial_->config_->BtPassKey;
+    return bleSerial_->config_->BtPassKey_;
   }
 
   void onAuthenticationComplete(NimBLEConnInfo& connInfo) override {
@@ -87,7 +87,7 @@ bool BLESerial::begin(std::shared_ptr<const Config> config)
 {
   config_ = config;
 
-  String bleName = String(config_->BtName);
+  String bleName = String(config_->BtName_);
 #if CFG_BT_NAME_MAC_SUFFIX
   uint8_t mac[6];
   esp_read_mac(mac, ESP_MAC_BT);
@@ -99,9 +99,9 @@ bool BLESerial::begin(std::shared_ptr<const Config> config)
   LOG_INFO("Setting up BLE", bleName.c_str());
 
   NimBLEDevice::init(bleName.c_str());
-  NimBLEDevice::setPower(config_->BtBlePwr);
+  NimBLEDevice::setPower(config_->BtBlePwr_);
 
-  bool hasPinCode = config_->BtPassKey != 0;
+  bool hasPinCode = config_->BtPassKey_ != 0;
 
   if (hasPinCode) {
     LOG_INFO("Enabling passkey auth");

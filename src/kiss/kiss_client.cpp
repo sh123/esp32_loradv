@@ -85,10 +85,16 @@ void KissClient::startRx()
 void KissClient::processRadioRx()
 {
   byte packetSize;
-  if (!radioServer_->readPacketSize(packetSize) || packetSize > CfgMaxPacketSize) return;
+  if (!radioServer_->readPacketSize(packetSize) || packetSize > CfgMaxPacketSize) {
+    LOG_ERROR("KISS invalid received frame size:", packetSize);
+    return;
+  }
   byte packet[CfgMaxPacketSize];
   for (int i = 0; i < packetSize; i++) {
-    if (!radioServer_->readNextByte(packet[i])) return;
+    if (!radioServer_->readNextByte(packet[i])) {
+      LOG_ERROR("KISS radio read error");
+      return;
+    }
   }
   queueRigToSerial(Cmd::Data, packet, packetSize);
 }

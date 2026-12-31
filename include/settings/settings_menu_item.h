@@ -2,11 +2,14 @@
 #define SETTINGS_MENU_ITEM_H
 
 #include <Arduino.h>
+#include <esp_random.h>
+#include <functional>
 #include <memory>
 #include <sstream>
 #include <iostream>
 
 #include "settings/config.h"
+#include "hal/esp_now_key_exchange.h"
 #include "utils/utils.h"
 
 using namespace std;
@@ -21,7 +24,9 @@ public:
   virtual void changeValue(int delta) = 0;
   virtual void getName(std::stringstream &s) const = 0;
   virtual void getValue(std::stringstream &s) const = 0;
-  virtual void select() {} 
+  virtual void select() {}
+  virtual void confirm() {}
+  virtual bool isFullScreenValue() const { return false; }
 
 protected:
   int index_;
@@ -236,14 +241,113 @@ public:
   void getValue(std::stringstream &s) const { s << config_->AudioVol; }
 };
 
-class SettingsAudioEnablePrivacy : public SettingsMenuItem {
+class SettingsPrivacyItem : public SettingsMenuItem {
+private:
+  static const int CfgKeyRecvDelayMs = 30000;
+
+  static const int CfgItemsCount = 6;
+  static const int IndexOn = 0;
+  static const int IndexOff = 1;
+  static const int IndexGen = 2;
+  static const int IndexShow = 3;
+  static const int IndexSend = 4;
+  static const int IndexRecv = 5;
+
 public:
-  SettingsAudioEnablePrivacy(std::shared_ptr<Config> config, int index) : SettingsMenuItem(config, index) {}
-  void changeValue(int delta) { 
-    config_->AudioEnPriv = !config_->AudioEnPriv;
+  SettingsPrivacyItem(std::shared_ptr<Config> config, int index,
+    std::shared_ptr<EspNowKeyExchange> keyExchange)
+    : SettingsMenuItem(config, index)
+    , keyExchange_(keyExchange)
+    , selIndex_(config->AudioEnPriv ? IndexOn : IndexOff)
+    , showKey_(false)
+    , status_(StatusNone)
+  {
   }
+
+  void changeValue(int delta) {
+    int newIndex = selIndex_ + delta;
+    if (newIndex >= 0 && newIndex < CfgItemsCount) {
+      selIndex_ = newIndex;
+      showKey_ = false;
+      status_ = StatusNone;
+      if (keyExchange_) keyExchange_->clearStatus();
+    }
+  }
+
+  void select() {
+    selIndex_ = config_->AudioEnPriv ? IndexOn : IndexOff;
+    showKey_ = false;
+    status_ = StatusNone;
+    if (keyExchange_) keyExchange_->clearStatus();
+  }
+
+  void confirm() {
+    switch (selIndex_) {
+      case IndexOn:
+        config_->AudioEnPriv = true;
+        break;
+      case IndexOff:
+        config_->AudioEnPriv = false;
+        break;
+      case IndexGen:
+        esp_fill_random(config_->AudioPrivacyKey, sizeof(config_->AudioPrivacyKey));
+        status_ = StatusDone;
+        break;
+      case IndexShow:
+        showKey_ = true;
+        break;
+      case IndexSend:
+        if (keyExchange_) {
+          status_ = keyExchange_->sendKey() ? StatusDone : StatusNa;
+        } else {
+          status_ = StatusNa;
+        }
+        break;
+      case IndexRecv:
+        if (keyExchange_) {
+          keyExchange_->beginReceiveWindow(CfgKeyRecvDelayMs);
+          status_ = StatusNone;
+        } else {
+          status_ = StatusNa;
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  bool isFullScreenValue() const { return showKey_; }
+
   void getName(std::stringstream &s) const { s << index_ << ".Privacy"; }
-  void getValue(std::stringstream &s) const { s << (config_->AudioEnPriv ? "ON" : "OFF"); }
+  void getValue(std::stringstream &s) const {
+    if (showKey_) {
+      for (int i = 0; i < sizeof(config_->AudioPrivacyKey); i++) {
+        byte b = config_->AudioPrivacyKey[i];
+        if (b < 16) s << "0";
+        s << hex << (int)b << dec;
+      }
+      return;
+    }
+    const char* labels[CfgItemsCount] = {"ON", "OFF", "GEN", "SHOW", "SEND", "RECV"};
+    s << labels[selIndex_];
+    if (selIndex_ == IndexRecv && keyExchange_ && keyExchange_->isReceiving()) {
+      s << " " << keyExchange_->getRemainingMs() / 1000 << "s";
+    } else if (selIndex_ == IndexRecv && keyExchange_ && keyExchange_->getStatus() == EspNowKeyExchange::Status::Ok) {
+      s << " OK";
+    } else if (status_ == StatusDone && (selIndex_ == IndexSend  || selIndex_ == IndexGen)) {
+      s << " OK";
+    } else if (status_ == StatusNa && (selIndex_ == IndexSend || selIndex_ == IndexRecv)) {
+      s << " N/A";
+    }
+  }
+
+private:
+  enum Status { StatusNone, StatusDone, StatusNa };
+
+  std::shared_ptr<EspNowKeyExchange> keyExchange_;
+  int selIndex_;
+  bool showKey_;
+  Status status_;
 };
 
 class SettingsAudioCodec : public SettingsMenuItem {
@@ -451,12 +555,12 @@ public:
 
 class SettingsModeItem : public SettingsMenuItem {
 private:
-  static const int CfgItemsCount = 2;
+  static const int CfgItemsCount = 4;
 public:
   SettingsModeItem(std::shared_ptr<Config> config, int index)
     : SettingsMenuItem(config, index)
-    , items_{ CFG_MODE_HT, CFG_MODE_KISS }
-    , map_{ { CFG_MODE_HT, "HT" }, { CFG_MODE_KISS, "KISS" } }
+    , items_{ CFG_MODE_HT, CFG_MODE_KISS, CFG_MODE_R2E, CFG_MODE_E2R }
+    , map_{ { CFG_MODE_HT, "HT" }, { CFG_MODE_KISS, "KISS" }, { CFG_MODE_R2E, "R>E" }, { CFG_MODE_E2R, "E>R" } }
   {
     for (selIndex_ = 0; selIndex_ < CfgItemsCount; selIndex_++)
       if (config_->HtMode == items_[selIndex_])

@@ -6,10 +6,10 @@ volatile bool RadioServer::isIsrEnabled_ = true;
 TaskHandle_t RadioServer::loraTaskHandle_;
 static portMUX_TYPE radioParamsMux = portMUX_INITIALIZER_UNLOCKED;
 
-RadioServer::RadioServer(std::shared_ptr<const Config> config)
+RadioServer::RadioServer(std::shared_ptr<const Config> config, std::shared_ptr<const ProtocolChain> protocol)
   : config_(config)
   , radioModule_(nullptr)
-  , cipher_(new ChaChaPoly())
+  , protocol_(protocol)
   , isImplicitMode_(false)
   , isIsrInstalled_(false)
   , isRunning_(false)
@@ -23,7 +23,6 @@ RadioServer::RadioServer(std::shared_ptr<const Config> config)
 
 bool RadioServer::setup()
 {
-  cipher_->setKey(config_->AudioPrivacyKey_, sizeof(config_->AudioPrivacyKey_));
   return xTaskCreatePinnedToCore(&task, "RadioServer", CfgRadioServerStack, this, CfgTaskPriority, &loraTaskHandle_, CfgCoreId) == pdPASS;
 }
 
@@ -228,7 +227,7 @@ void RadioServer::rigTask()
   rigTaskStartReceive();
 
   byte *packetBuf = new byte[CfgRadioPacketBufLen];
-  byte *tmpBuf = new byte[CfgRadioPacketBufLen + CfgIvSize + CfgAuthTagSize];
+  byte *tmpBuf = new byte[CfgRadioPacketBufLen + protocol_->getMaxOverhead()];
 
   while (isRunning_) {
     uint32_t cmdBits = 0;
@@ -287,11 +286,11 @@ void RadioServer::rigTaskReceive(byte *packetBuf, byte *tmpBuf)
 {
   int packetSize = radioModule_->getPacketLength();
   bool isValidPacket = packetSize <= CfgRadioPacketBufLen;
-  bool usePrivacy = config_->AudioEnPriv && config_->HtMode == CFG_MODE_HT;
+  bool usePrivacy = config_->AudioEnPriv && config_->HtMode != CFG_MODE_KISS;
 
-  // should be larger than iv and tag length if privacy enabled
+  // should be larger than protocol overhead if privacy enabled
   if (usePrivacy)
-    isValidPacket &= packetSize > CfgIvSize + CfgAuthTagSize;
+    isValidPacket &= packetSize > protocol_->getMaxOverhead();
 
   if (isValidPacket) {
     // receive packet
@@ -301,7 +300,7 @@ void RadioServer::rigTaskReceive(byte *packetBuf, byte *tmpBuf)
       byte *receiveBuf = packetBuf;
       // if privacy enabled
       if (usePrivacy) {
-        isValidPacket = decryptPacket(packetBuf, tmpBuf, packetSize, packetSize);
+        isValidPacket = protocol_->decode(packetBuf, packetSize, tmpBuf, packetSize);
         receiveBuf = tmpBuf;
       }
       // send packet to the RX queue
@@ -351,8 +350,8 @@ void RadioServer::rigTaskTransmit(byte *packetBuf, byte *tmpBuf)
     }
     byte *sendBuf = packetBuf;
     // if privacy enabled
-    if (config_->AudioEnPriv && config_->HtMode == CFG_MODE_HT) {
-      encryptPacket(packetBuf, tmpBuf, txBytesCnt, txBytesCnt);
+    if (config_->AudioEnPriv && config_->HtMode != CFG_MODE_KISS) {
+      protocol_->encode(packetBuf, txBytesCnt, tmpBuf, txBytesCnt);
       sendBuf = tmpBuf;
     }
     // transmit
@@ -364,32 +363,6 @@ void RadioServer::rigTaskTransmit(byte *packetBuf, byte *tmpBuf)
     }
     vTaskDelay(1);
   }
-}
-
-void RadioServer::encryptPacket(byte *inBuf, byte *outBuf, int inBufSize, int& outBufSize) 
-{
-  int curOutBufSize = inBufSize;
-  // generate iv and include it into payload head
-  esp_fill_random(outBuf, CfgIvSize);
-  cipher_->setIV(outBuf, CfgIvSize);
-  // encrypt
-  cipher_->encrypt(outBuf + CfgIvSize, inBuf, inBufSize);
-  curOutBufSize += CfgIvSize;
-  // generate auth tag and include it into payload tail
-  cipher_->computeTag(outBuf + curOutBufSize, CfgAuthTagSize);
-  curOutBufSize += CfgAuthTagSize;
-  outBufSize = curOutBufSize;
-}
-
-bool RadioServer::decryptPacket(byte *inBuf, byte *outBuf, int inBufSize, int& outBufSize) 
-{
-  int curOutBufSize = inBufSize - (CfgIvSize + CfgAuthTagSize);
-  // set iv from the packet and decrypt
-  cipher_->setIV(inBuf, CfgIvSize);
-  cipher_->decrypt(outBuf, inBuf + CfgIvSize, curOutBufSize);
-  outBufSize = curOutBufSize;
-  // check tag validity from the received packet
-  return cipher_->checkTag(inBuf + CfgIvSize + curOutBufSize, CfgAuthTagSize);
 }
 
 } // LoraDv

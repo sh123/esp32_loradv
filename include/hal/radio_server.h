@@ -6,13 +6,12 @@
 #include <RadioLib.h>
 #define CIRCULAR_BUFFER_INT_SAFE
 #include <CircularBuffer.hpp>
-#include <ChaChaPoly.h>
-#include <esp_random.h>
 
 #define DEBUGLOG_DEFAULT_LOG_LEVEL_INFO
 #include <DebugLog.h>
 
 #include "settings/config.h"
+#include "protocol/protocol_chain.h"
 #include "utils/utils.h"
 #include "settings/settings_menu.h"
 
@@ -36,7 +35,7 @@ struct RadioParams {
 class RadioServer {
 
 public:
-  explicit RadioServer(std::shared_ptr<const Config> config);
+  RadioServer(std::shared_ptr<const Config> config, std::shared_ptr<const ProtocolChain> protocol);
 
   using PacketCallback = std::function<void()>;
 
@@ -82,8 +81,6 @@ private:
   static constexpr uint32_t CfgRadioTxStartBit = 0x10;  // task bit for start tx
 
   static constexpr int CfgRadioServerStack = 4096;        // task stack size
-  static constexpr size_t CfgIvSize = 12;               // IV/nonce, initialization vector size
-  static constexpr size_t CfgAuthTagSize = 16;          // auth tag size
 
 private:
   void setupRig(const RadioParams& params);
@@ -100,15 +97,13 @@ private:
   void rigTaskStartReceive();
   void rigTaskStartTransmit();
 
-  void encryptPacket(byte *inBuf, byte *outBuf, int inBufSize, int& outBufSize);
-  bool decryptPacket(byte *inBuf, byte *outBuf, int inBufSize, int& outBufSize);
 private:
   std::shared_ptr<const Config> config_;
 
   std::shared_ptr<MODULE_NAME> radioModule_;
   PacketCallback packetCallback_;
 
-  std::shared_ptr<ChaChaPoly> cipher_;
+  std::shared_ptr<const ProtocolChain> protocol_;
 
   static TaskHandle_t loraTaskHandle_;
 

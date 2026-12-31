@@ -19,12 +19,12 @@ public:
   DebugLogLevel LogLevel;    // log level
 
   // operating mode
-  int HtMode;           // 0 - HT, 1 - KISS BLE modem
+  int HtMode;           // 0 - HT, 1 - KISS BLE modem, 2 - radio RX to ESP-NOW TX, 3 - ESP-NOW RX to radio TX
 
   // BLE KISS
-  const char* BtName;   // ble deviice name
-  uint32_t BtPassKey;   // ble pass key, e.g. 123456
-  int8_t BtBlePwr;      // ble power, e.g. 0 - 15 dbm
+  const char* BtName_;   // ble deviice name
+  uint32_t BtPassKey_;   // ble pass key, e.g. 123456
+  int8_t BtBlePwr_;      // ble power, e.g. 0 - 15 dbm
 
   // modulation type
   int ModType;          // 0 - lora, 1 - fsk
@@ -37,7 +37,7 @@ public:
   int LoraSf;           // lora spreading factor, e.g. 12
   int LoraCodingRate;   // lora coding rate, e.g. 7
   int LoraPower;        // lora power level in dbm, 20
-  int LoraSync_;        // lora sync word/packet id, 0x34
+  int LoraSync_;        // lora sync word/packet id, 0x12
   int LoraCrc_;         // lora crc mode, 0 - disabled, 1 - 1 byte, 2 - 2 bytes
   int LoraPreambleLen_; // lora preamble length from 6 to 65535
 
@@ -95,7 +95,12 @@ public:
 
   // privacy
   bool AudioEnPriv;     // enable/disable privacy
-  byte AudioPrivacyKey_[32]; // privacy key
+  byte AudioPrivacyKey[32]; // randomly generated, persisted in preferences
+
+  // espnow
+  byte EspNowKey_[32];  // static key from config
+  int EspNowPowerDb_;   // TX power in dBm
+  int EspNowChannel_;   // WiFi channel
 
   // battery monitor
   byte BatteryMonPin_;   // Battery monitor adc pin

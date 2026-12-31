@@ -1,10 +1,11 @@
 #include "settings/config.h"
+#include <esp_random.h>
 
 namespace LoraDv {
 
 #define N(v) #v
 
-CFG_AUDIO_PRIVACY_KEY;
+CFG_ESPNOW_KEY;
 
 Config::Config()
 {
@@ -23,9 +24,9 @@ void Config::InitializeDefault()
   HtMode = CFG_MODE;
 
   // BLE KISS
-  BtName = CFG_BT_NAME;
-  BtPassKey = CFG_BT_PASSKEY;
-  BtBlePwr = CFG_BT_BLE_PWR;
+  BtName_ = CFG_BT_NAME;
+  BtPassKey_ = CFG_BT_PASSKEY;
+  BtBlePwr_ = CFG_BT_BLE_PWR;
 
   // modulation type
   ModType = CFG_MOD_TYPE;
@@ -71,7 +72,7 @@ void Config::InitializeDefault()
   EncoderSteps_ = CFG_ENCODER_STEPS;
 
   // audio parameters
-  AudioCodec = CFG_AUDIO_CODEC_CODEC2;
+  AudioCodec = CFG_AUDIO_CODEC;
   AudioResampleCoeff_ = CFG_AUDIO_RESAMPLE_COEFF;
   AudioSampleRate_ = CFG_AUDIO_SAMPLE_RATE;
   AudioCodecSampleRate_ = CFG_AUDIO_CODEC_SAMPLE_RATE;
@@ -105,8 +106,13 @@ void Config::InitializeDefault()
   PmLightSleepDurationMs_ = CFG_PM_LSLEEP_DURATION_MS;
   PmLightSleepAwakeMs_ = CFG_PM_LSLEEP_AWAKE_MS;
 
-  // encryption key
-  memcpy(AudioPrivacyKey_, AudioPrivacyKey, sizeof(AudioPrivacyKey));
+  // encryption keys
+  esp_fill_random(AudioPrivacyKey, sizeof(AudioPrivacyKey));
+  memcpy(EspNowKey_, EspNowKey, sizeof(EspNowKey));
+
+  // espnow
+  EspNowPowerDb_ = CFG_ESPNOW_POWER_DB;
+  EspNowChannel_ = CFG_ESPNOW_CHANNEL;
 }
 
 void Config::Reset()
@@ -195,6 +201,12 @@ void Config::Load()
     AudioEnPriv = prefs_.getBool(N(AudioEnPriv));
   } else {
     prefs_.putBool(N(AudioEnPriv), AudioEnPriv);
+    prefs_.putBytes(N(AudioPrivacyKey), AudioPrivacyKey, sizeof(AudioPrivacyKey));
+  }
+  if (prefs_.isKey(N(AudioPrivacyKey)) && prefs_.getBytesLength(N(AudioPrivacyKey)) == sizeof(AudioPrivacyKey)) {
+    prefs_.getBytes(N(AudioPrivacyKey), AudioPrivacyKey, sizeof(AudioPrivacyKey));
+  } else {
+    prefs_.putBytes(N(AudioPrivacyKey), AudioPrivacyKey, sizeof(AudioPrivacyKey));
   }
   if (prefs_.isKey(N(BatteryMonCal))) {
     BatteryMonCal = prefs_.getFloat(N(BatteryMonCal));
@@ -248,7 +260,8 @@ void Config::Load()
   }
   if (prefs_.isKey(N(HtMode))) {
     HtMode = prefs_.getInt(N(HtMode));
-    if (HtMode != CFG_MODE_HT && HtMode != CFG_MODE_KISS) {
+    if (HtMode != CFG_MODE_HT && HtMode != CFG_MODE_KISS &&
+        HtMode != CFG_MODE_R2E && HtMode != CFG_MODE_E2R) {
       HtMode = CFG_MODE_HT;
       prefs_.putInt(N(HtMode), HtMode);
     }
@@ -276,6 +289,7 @@ void Config::Save()
   prefs_.putInt(N(AudioVol), AudioVol);
   prefs_.putInt(N(AudioMaxPktSize), AudioMaxPktSize);
   prefs_.putBool(N(AudioEnPriv), AudioEnPriv);
+  prefs_.putBytes(N(AudioPrivacyKey), AudioPrivacyKey, sizeof(AudioPrivacyKey));
   prefs_.putFloat(N(BatteryMonCal), BatteryMonCal);
   prefs_.putInt(N(PmSleepAfterMs), PmSleepAfterMs);
   prefs_.putFloat(N(FskBitRate), FskBitRate);

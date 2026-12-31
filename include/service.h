@@ -12,11 +12,14 @@
 #include <codec2.h>
 #include <CircularBuffer.hpp>
 #include <arduino-timer.h>
-#include <bootloader_random.h>
 
 #include "settings/config.h"
+#include "protocol/protocol_chain.h"
+#include "protocol/chacha_poly_protocol.h"
 #include "hal/radio_server.h"
 #include "hal/radio_client.h"
+#include "hal/esp_now_transport.h"
+#include "hal/esp_now_key_exchange.h"
 #include "hal/pm_service.h"
 #include "hal/hw_monitor.h"
 #include "settings/settings_menu.h"
@@ -41,6 +44,7 @@ private:
   void setupEncoder();
   void setupScreen();
   void setupPttButton();
+  void setupEspNowTransport();
   void setupRadioClient();
   void setupRadioServer();
 
@@ -60,7 +64,12 @@ private:
   std::shared_ptr<PmService> pmService_;
   std::shared_ptr<HwMonitor> hwMonitor_;
 
+  std::shared_ptr<const ProtocolChain> radioProtocol_;
+  std::shared_ptr<const ProtocolChain> espNowProtocol_;
+
   std::shared_ptr<RadioServer> radioServer_;
+  std::shared_ptr<EspNowTransport> espNowTransport_;
+  std::shared_ptr<EspNowKeyExchange> espNowKeyExchange_;
   std::shared_ptr<RadioClient> radioClient_;
 
   std::shared_ptr<SettingsMenu> settingsMenu_;

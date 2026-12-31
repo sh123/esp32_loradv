@@ -29,14 +29,28 @@ Supports next features:
 - Goes into ESP32 light sleep when no activity, so all power consumption is around 30-40mA when in sleep RX (even lower with built-in esp32 leds scrapped), wakes up on new data from radio module or when user starts transmitting, consumes about 90-100mA in active receive and about 700-800mA in full power 1W transmit, so single 18650 cell should last for about 48 hours when in idle RX
 - Settings menu on long encoder button click, allows to change frequency and other parameters
 - Output power tunable from settings from ~1mW (for ISM toy usage) up to 2W (for amateur radio experiments)
-- Experimental no warranty privacy option for ISM low power usage (⚠ **check your country regulations if it is allowed by the ISM band plan before experimenting as it might be illegal in some countries**), it is based on [ChaCha20-Poly1305](https://en.wikipedia.org/wiki/ChaCha20-Poly1305) stream cypher provided by [rwheater/Crypto](https://github.com/rweather/arduinolibs) library, it is comparable to AES256, uses 256 bits key, provides message authentication, but should have lower CPU requirements and power usage.
+- Experimental no warranty privacy option for ISM low power usage (⚠ **check your country regulations if it is allowed by the ISM band plan before experimenting as it might be illegal in some countries**), it is based on [ChaCha20-Poly1305](https://en.wikipedia.org/wiki/ChaCha20-Poly1305) stream cypher provided by [rwheater/Crypto](https://github.com/rweather/arduinolibs) library, it is comparable to AES256, uses 256 bits key, provides message authentication, but should have lower CPU requirements and power usage. The 256-bit radio privacy key is randomly generated on first boot, stored in preferences and can be synchronized between devices over ESP-NOW from `13.Privacy`.
 - KISS BLE modem mode (selectable in settings) to use the radio as a raw LoRa/FSK KISS modem with an external application
+- ESP-NOW frequency split repeater modes (`R>E` and `E>R`, selectable in settings), see below
 
 ## KISS BLE modem mode
 Select `1.Mode` -> `KISS` in the settings menu (long press of the encoder button) and choose `Save Settings` to apply. In this mode the device advertises over BLE as `ht` (or `ht_XXXX` with the last 2 bytes of the chip MAC in hex when `CFG_BT_NAME_MAC_SUFFIX` is enabled in `default_config.h`, to distinguish multiple devices) with passkey `123456` and exposes the same KISS service/characteristic UUIDs as `esp32_loraprs`. Packets received from the radio are sent as KISS Data frames over BLE, and packets to transmit come from KISS Data frames sent by the external application. The internal microphone/speaker audio path and HT privacy encryption are disabled, so KISS frames are carried raw; the PTT button only wakes/refreshes the screen and does not start a transmission. In this mode power consumption is around 50mA when idle.
 
+## ESP-NOW repeater modes and privacy key sync
+Select `1.Mode` -> `R>E` or `E>R` in the settings menu and choose `Save Settings` to apply. Together the two modes form a frequency split repeater without a duplexer: the `R>E` device receives on `RX Freq` and forwards packets over ESP-NOW broadcast, while the `E>R` device receives them over ESP-NOW and retransmits on `TX Freq`, so receiver and transmitter can be placed further apart with separate antennas. Both modes run at 80 MHz CPU with light sleep disabled (screen turns off after `Sleep` timeout while the main loop keeps running). ESP-NOW frames are always encrypted with the static `CFG_ESPNOW_KEY` using ChaCha20-Poly1305, with a 1-byte message type prefix (`0` audio, `1` key). Maximum audio payload is 221 bytes (ESP-NOW's 250-byte limit minus 1 type byte and 28 bytes IV/tag); larger packets are dropped. In KISS mode ESP-NOW is disabled to avoid WiFi/BLE coexistence issues.
+
+Static ESP-NOW parameters in `include/settings/default_config.h` must match on paired devices: `CFG_ESPNOW_KEY`, `CFG_ESPNOW_CHANNEL` and `CFG_ESPNOW_POWER_DB` (default 10 dBm for all ESP-NOW frames, not exposed in the settings menu). When `13.Privacy` is `ON`, radio packets are decrypted on RX and encrypted on TX in `HT`, `R>E` and `E>R` modes (KISS stays raw), so all participating devices including both repeater halves need the same radio privacy key.
+
+`13.Privacy` rotates over `ON`, `OFF`, `GEN`, `SHOW`, `SEND`, `RECV` (short click confirms the highlighted action):
+- `GEN`: generate a new random 256-bit radio key, user needs to save settings later
+- `SHOW`: display the current key as hex on the OLED
+- `SEND`: broadcast the current key over ESP-NOW (works in `HT`, `R>E`, `E>R`; in `HT` ESP-NOW is started temporarily)
+- `RECV`: listen for a key broadcast for 30 seconds; on receipt the key is loaded into memory only
+
+To share a key: arm `RECV` on the receiving device(s), then press `SEND` on the source device within that window, then select `Save Settings` on the receiving device to persist the key and reboot.
+
 ## Planned features/ideas
-- Frequency split repeater mode, where two transceivers will be linked using espnow, so one will receive voice on RX frequency and then send packet using espnow to second transmitter which will receive packet using espnow and re-transmit it on TX frequency, this way receiver and transmitter could be positioned further apart with separate antennas thus eliminating need for duplexer
+- Add mode to use ESPNOW for speech instead of LoRa
 - Bluetooth headset pairing to use with hands free, so can use headset instead of i2s speaker/mic when needed
 - Voice over AX.25, so meta data such as callsign could be included and visible on the other end
 - M17 protocol support

@@ -55,9 +55,10 @@ void PmService::lightSleepEnter(void)
 #if CFG_PM_OPTIMIZE_SLEEP == true
   #pragma message("Using optimized sleep mode")
 
-  // set minimum frequency
+  // set minimum frequency if current frequency is not minimal
   uint32_t savedCpuFrequencyMhz = getCpuFrequencyMhz();
-  setCpuFrequencyMhz(CfgMinCpuFrequencyMhz);
+  if (savedCpuFrequencyMhz > CfgMinCpuFrequencyMhz)
+    setCpuFrequencyMhz(CfgMinCpuFrequencyMhz);
 #endif
   // enter polling sleep with periodic wakeup to avoid battery boost controller going into off mode
   esp_sleep_wakeup_cause_t wakeupCause = ESP_SLEEP_WAKEUP_UNDEFINED;
@@ -68,8 +69,9 @@ void PmService::lightSleepEnter(void)
   }
 
 #if CFG_PM_OPTIMIZE_SLEEP == true
-  // restore frequency
-  setCpuFrequencyMhz(savedCpuFrequencyMhz);
+  // restore frequency if saved is not minimal
+  if (savedCpuFrequencyMhz > CfgMinCpuFrequencyMhz)
+    setCpuFrequencyMhz(savedCpuFrequencyMhz);
 #endif
   // start display
   screenOn();

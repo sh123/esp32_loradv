@@ -231,7 +231,6 @@ void AudioClient::audioTaskPlay()
     byte packetSize;
     if (!radioServer_->readPacketSize(packetSize)) {
       LOG_ERROR("Failed to read packet size");
-      vTaskDelay(1);
       continue;
     }
     pmService_->lightSleepReset();
@@ -244,7 +243,6 @@ void AudioClient::audioTaskPlay()
       byte b;
       if (!radioServer_->readNextByte(b)) {
         LOG_ERROR("Failed to read next byte");
-        vTaskDelay(1);
         continue;
       }
 
@@ -257,7 +255,6 @@ void AudioClient::audioTaskPlay()
 
         // decode to pcm, adjust agc, upsample, and send for playback
         decodeAndPlay(subFrameSize, targetLevel);
-        vTaskDelay(1);
       }
     }
   } // while rx data available
@@ -265,6 +262,8 @@ void AudioClient::audioTaskPlay()
 
 void AudioClient::decodeAndPlay(int frameSize, int16_t targetLevel)
 {
+  playTimerReset();
+
   // decode in current codec
   int pcmFrameSize = audioCodec_->decode(pcmFrameBuffer_, encodedFrameBuffer_, frameSize);
 
@@ -308,7 +307,6 @@ void AudioClient::audioTaskRecord()
       LOG_DEBUG("Recorded packet", packetSize);
       if (!radioServer_->writePacketSize(packetSize)) {
         LOG_ERROR("Failed to write packet size");
-        vTaskDelay(1);
         continue;
       }
       radioServer_->transmit();
@@ -327,7 +325,6 @@ void AudioClient::audioTaskRecord()
     int encodedFrameSize = encodeAndQueue(readDataSize);
     packetSize += encodedFrameSize;
 
-    vTaskDelay(1);
   } // while ptt pressed
 
   // send remaining tail audio encoded samples if any
@@ -343,7 +340,6 @@ void AudioClient::audioTaskRecord()
   }
 
   // stop mic and tell radio to switch to receive
-  vTaskDelay(1);
   i2s_stop(CfgAudioI2sMicId);
   radioServer_->startReceive();
 }

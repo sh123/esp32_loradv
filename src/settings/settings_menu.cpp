@@ -2,7 +2,8 @@
 
 namespace LoraDv {
 
-SettingsMenu::SettingsMenu(std::shared_ptr<Config> config)
+SettingsMenu::SettingsMenu(std::shared_ptr<Config> config,
+  std::shared_ptr<EspNowKeyExchange> keyExchange)
   : config_(config)
   , selectedMenuItemIndex_(0)
   , isValueSelected_(false)
@@ -26,7 +27,7 @@ SettingsMenu::SettingsMenu(std::shared_ptr<Config> config)
   items_.push_back(std::make_shared<SettingsAudioOpusPcmLen>(config, ++i));
   // audio
   items_.push_back(std::make_shared<SettingsAudioVolItem>(config, ++i));
-  items_.push_back(std::make_shared<SettingsAudioEnablePrivacy>(config, ++i));
+  items_.push_back(std::make_shared<SettingsPrivacyItem>(config, ++i, keyExchange));
   // lora
   items_.push_back(std::make_shared<SettingsLoraBwItem>(config, ++i));
   items_.push_back(std::make_shared<SettingsLoraSfItem>(config, ++i));
@@ -48,8 +49,10 @@ SettingsMenu::SettingsMenu(std::shared_ptr<Config> config)
 void SettingsMenu::draw(std::shared_ptr<Adafruit_SSD1306> display) 
 {
   stringstream s;
-  items_[selectedMenuItemIndex_]->getName(s);
-  s << endl;
+  if (!items_[selectedMenuItemIndex_]->isFullScreenValue()) {
+    items_[selectedMenuItemIndex_]->getName(s);
+    s << endl;
+  }
   if (isValueSelected_) s << ">";
   items_[selectedMenuItemIndex_]->getValue(s);
 
@@ -76,6 +79,8 @@ void SettingsMenu::onEncoderButtonClicked()
   isValueSelected_ = !isValueSelected_;
   if (isValueSelected_) {
     items_[selectedMenuItemIndex_]->select();
+  } else {
+    items_[selectedMenuItemIndex_]->confirm();
   }
 }
 

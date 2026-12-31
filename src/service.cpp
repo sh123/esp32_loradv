@@ -1,6 +1,7 @@
 #include "service.h"
 #include "audio/audio_client.h"
 #include "kiss/kiss_client.h"
+#include "hal/esp_now_client.h"
 
 namespace LoraDv {
 
@@ -11,7 +12,14 @@ Service::Service(std::shared_ptr<Config> config)
   , display_(std::make_shared<Adafruit_SSD1306>(CfgDisplayWidth, CfgDisplayHeight, &Wire, -1))
   , pmService_(std::make_shared<PmService>(config, display_))
   , hwMonitor_(std::make_shared<HwMonitor>(config))
-  , radioServer_(std::make_shared<RadioServer>(config))
+  , radioProtocol_(std::make_shared<ProtocolChain>(std::vector<std::shared_ptr<const PacketProtocol>>{
+      std::make_shared<ChaChaPolyProtocol>(config, ChaChaPolyProtocol::KeySource::AudioPrivacy)}))
+  , espNowProtocol_(std::make_shared<ProtocolChain>(std::vector<std::shared_ptr<const PacketProtocol>>{
+      std::make_shared<ChaChaPolyProtocol>(config, ChaChaPolyProtocol::KeySource::EspNow)}))
+  , radioServer_(std::make_shared<RadioServer>(config, radioProtocol_))
+  , espNowTransport_(config->HtMode != CFG_MODE_KISS
+      ? std::make_shared<EspNowTransport>(config, espNowProtocol_) : nullptr)
+  , espNowKeyExchange_(espNowTransport_ ? std::make_shared<EspNowKeyExchange>(config, espNowTransport_) : nullptr)
   , radioClient_(nullptr)
   , settingsMenu_(nullptr)
   , btnPressed_(false)
@@ -24,25 +32,33 @@ void Service::setup()
 {
   LOG_SET_LEVEL(config_->LogLevel);
   LOG_INFO("Board setup started");
- 
-  // setup bootloader random source for encryption and BLE
-  bootloader_random_enable();
 
   // setup peripherals
   setupEncoder();
   setupScreen();
   setupPttButton();
   setupRadioClient();
+  setupEspNowTransport();
   setupRadioServer();
 
   updateScreen();
   LOG_INFO("Board setup completed");
 }
 
+void Service::setupEspNowTransport()
+{
+  if (!espNowTransport_) return;
+  if (config_->HtMode == CFG_MODE_R2E || config_->HtMode == CFG_MODE_E2R) {
+    espNowTransport_->start();
+  }
+}
+
 void Service::setupRadioClient()
 {
   if (config_->HtMode == CFG_MODE_KISS)
     radioClient_ = std::make_shared<KissClient>(config_, pmService_, hwMonitor_);
+  else if (config_->HtMode == CFG_MODE_R2E || config_->HtMode == CFG_MODE_E2R)
+    radioClient_ = std::make_shared<EspNowClient>(config_, pmService_, espNowTransport_);
   else
     radioClient_ = std::make_shared<AudioClient>(config_, pmService_);
 
@@ -85,6 +101,11 @@ IRAM_ATTR void Service::isrReadEncoder()
 
 void Service::updateScreen() const
 {
+  if (settingsMenu_) {
+    settingsMenu_->draw(display_);
+    return;
+  }
+
   display_->clearDisplay();
   display_->setTextColor(WHITE);
   display_->setCursor(0, 0);
@@ -138,11 +159,10 @@ bool Service::processRotaryEncoder()
     LOG_INFO("Encoder changed:", rotaryEncoder_->readEncoder(), encoderDelta);
     if (settingsMenu_) {
       settingsMenu_->onEncoderPositionChanged(encoderDelta);
-      settingsMenu_->draw(display_);
     } else {
       radioClient_->changeEncoder(encoderDelta);
-      shouldUpdateScreen = true;
     }
+    shouldUpdateScreen = true;
     pmService_->lightSleepReset();
   }
 
@@ -150,10 +170,8 @@ bool Service::processRotaryEncoder()
     LOG_INFO("Encoder button clicked", esp_get_free_heap_size());
     if (settingsMenu_) {
       settingsMenu_->onEncoderButtonClicked();
-      settingsMenu_->draw(display_);
-    } else {
-      shouldUpdateScreen = true;
     }
+    shouldUpdateScreen = true;
     pmService_->lightSleepReset();
   }
 
@@ -161,11 +179,10 @@ bool Service::processRotaryEncoder()
     LOG_INFO("Encoder button long clicked");
     if (settingsMenu_) {
       settingsMenu_.reset();
-      shouldUpdateScreen = true;
     } else {
-      settingsMenu_ = std::make_shared<SettingsMenu>(config_);
-      settingsMenu_->draw(display_);
+      settingsMenu_ = std::make_shared<SettingsMenu>(config_, espNowKeyExchange_);
     }
+    shouldUpdateScreen = true;
     pmService_->lightSleepReset();
   }
 
@@ -175,7 +192,13 @@ bool Service::processRotaryEncoder()
 void Service::loop() 
 {
   bool screenNeedsUpdate = false;
-
+  
+  if (espNowTransport_) {
+    espNowTransport_->loop();
+  }
+  if (espNowKeyExchange_) {
+    screenNeedsUpdate |= espNowKeyExchange_->loop();
+  }
   screenNeedsUpdate |= radioServer_->loop();
   screenNeedsUpdate |= radioClient_->loop();
   screenNeedsUpdate |= pmService_->loop();
