@@ -50,7 +50,7 @@ Static ESP-NOW parameters in `include/settings/default_config.h` must match on p
 To share a key: arm `RECV` on the receiving device(s), then press `SEND` on the source device within that window, then select `Save Settings` on the receiving device to persist the key and reboot.
 
 ## Planned features/ideas
-- Add mode to use ESPNOW for speech instead of LoRa
+- Add additional mode to use ESPNOW for speech on 2.4GHz
 - Bluetooth headset pairing to use with hands free, so can use headset instead of i2s speaker/mic when needed
 - Voice over AX.25, so meta data such as callsign could be included and visible on the other end
 - M17 protocol support
