@@ -97,7 +97,7 @@ void EspNowTransport::stop()
 bool EspNowTransport::flush()
 {
   if (!isActive_) return true;
-  while (!txQueueIndex_.isEmpty() || sendPending_) {
+  while (!txQueue_.isEmpty() || sendPending_) {
     loop();
     delay(1);
   }
@@ -106,26 +106,20 @@ bool EspNowTransport::flush()
 
 void EspNowTransport::clearQueues()
 {
-  while (!rxQueueIndex_.isEmpty()) {
-    int frameLen = rxQueueIndex_.shift();
-    for (int i = 0; i < frameLen; i++) rxQueue_.shift();
-  }
-  while (!txQueueIndex_.isEmpty()) {
-    int frameLen = txQueueIndex_.shift();
-    for (int i = 0; i < frameLen; i++) txQueue_.shift();
-  }
+  while (!rxQueue_.isEmpty()) rxQueue_.pop();
+  while (!txQueue_.isEmpty()) txQueue_.pop();
 }
 
 void EspNowTransport::onRecvCb(const uint8_t* mac, const uint8_t* data, int len)
 {
   (void)mac;
   if (!instance_ || len <= 0 || len > CfgMaxPayload) return;
-  if (instance_->rxQueue_.available() < len || instance_->rxQueueIndex_.isFull()) {
+  TransportFrame frame;
+  frame.len = (uint8_t)len;
+  memcpy(frame.data, data, len);
+  if (!instance_->rxQueue_.push(frame)) {
     LOG_ERROR("ESP-NOW RX queue is full");
-    return;
   }
-  for (int i = 0; i < len; i++) instance_->rxQueue_.push(data[i]);
-  instance_->rxQueueIndex_.push(len);
 }
 
 void EspNowTransport::onSendCb(const uint8_t* mac, esp_now_send_status_t status)
@@ -139,7 +133,7 @@ void EspNowTransport::onSendCb(const uint8_t* mac, esp_now_send_status_t status)
 
 bool EspNowTransport::canSend()
 {
-  return isActive_ && !txQueueIndex_.isFull();
+  return isActive_ && !txQueue_.isFull();
 }
 
 bool EspNowTransport::send(byte type, const byte* payload, int len)
@@ -164,29 +158,29 @@ bool EspNowTransport::send(byte type, const byte* payload, int len)
     LOG_ERROR("ESP-NOW invalid encoded size:", encLen);
     return false;
   }
-  if (!canSend() || txQueue_.available() < encLen) {
+  TransportFrame txFrame;
+  txFrame.len = (uint8_t)encLen;
+  memcpy(txFrame.data, encFrame, encLen);
+  if (!canSend() || !txQueue_.push(txFrame)) {
     LOG_ERROR("ESP-NOW TX queue is full");
     return false;
   }
-  for (int i = 0; i < encLen; i++) txQueue_.push(encFrame[i]);
-  txQueueIndex_.push(encLen);
   return true;
 }
 
 void EspNowTransport::processTx()
 {
-  if (sendPending_ || txQueueIndex_.isEmpty()) return;
+  if (sendPending_ || txQueue_.isEmpty()) return;
 
-  int frameLen = txQueueIndex_.shift();
+  TransportFrame frame = txQueue_.pop();
+  int frameLen = frame.len;
   if (frameLen <= 0 || frameLen > CfgMaxPayload) {
     LOG_ERROR("ESP-NOW invalid queued frame size:", frameLen);
     return;
   }
-  byte frame[CfgMaxPayload];
-  for (int i = 0; i < frameLen; i++) frame[i] = txQueue_.shift();
 
   sendPending_ = true;
-  esp_err_t err = esp_now_send(CfgBroadcastMac, frame, frameLen);
+  esp_err_t err = esp_now_send(CfgBroadcastMac, frame.data, frameLen);
   if (err != ESP_OK) {
     sendPending_ = false;
     LOG_ERROR("ESP-NOW send failed:", err);
@@ -196,17 +190,16 @@ void EspNowTransport::processTx()
 
 void EspNowTransport::processRx()
 {
-  while (!rxQueueIndex_.isEmpty()) {
-    int frameLen = rxQueueIndex_.shift();
+  while (!rxQueue_.isEmpty()) {
+    TransportFrame frame = rxQueue_.pop();
+    int frameLen = frame.len;
     if (frameLen <= 0 || frameLen > CfgMaxPayload) {
       LOG_ERROR("ESP-NOW invalid received frame size:", frameLen);
       continue;
     }
-    byte frame[CfgMaxPayload];
-    for (int i = 0; i < frameLen; i++) frame[i] = rxQueue_.shift();
     byte plain[CfgMaxPayload];
     int plainLen = 0;
-    if (!protocol_->decode(frame, frameLen, plain, plainLen) || plainLen < 1) {
+    if (!protocol_->decode(frame.data, frameLen, plain, plainLen) || plainLen < 1) {
       LOG_ERROR("Invalid ESP-NOW packet was received");
       continue;
     }

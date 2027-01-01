@@ -243,7 +243,7 @@ public:
 
 class SettingsPrivacyItem : public SettingsMenuItem {
 private:
-  static const int CfgKeyRecvDelayMs = 30000;
+  static const int CfgKeyRecvDelayMs = 60000;
 
   static const int CfgItemsCount = 6;
   static const int IndexOn = 0;

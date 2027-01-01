@@ -51,6 +51,7 @@ private:
   static constexpr int CfgAudioTaskStack = 32768;            // audio stack size
   static constexpr int CfgPlayCompletedDelayMs = 500;        // playback stopped status after ms
   static constexpr int CfgAudioMaxVolumePcmMultiplier = 10;  // multipier to get max pcm volume from max control volume
+  static constexpr int CfgAudioTxPacketBufSize = 512;
 
 private:
   void installAudio(int bytesPerSample) const;
@@ -87,6 +88,8 @@ private:
   int16_t *pcmFrameBuffer_;
   int16_t *pcmResampleBuffer_;
   uint8_t *encodedFrameBuffer_;
+  uint8_t audioTxPacketBuffer_[CfgAudioTxPacketBufSize];
+  int audioTxPacketSize_;
 
   int codecSamplesPerFrame_;
   int codecBytesPerFrame_;

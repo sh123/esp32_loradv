@@ -33,6 +33,20 @@ void Processor::sendRigToSerial(Cmd cmd, const byte *packet, int packetLength)
 
 void Processor::queueSerialToRig(Cmd cmd, const byte *packet, int packetLength) 
 {
+  if (packetLength < 0) {
+    LOG_ERROR("Serial to rig invalid packet length:", packetLength);
+    return;
+  }
+  size_t needed = 3; // FEND + cmd + FEND
+  for (int i = 0; i < packetLength; i++) {
+    if (packet[i] == Marker::Fend || packet[i] == Marker::Fesc) needed += 2;
+    else needed += 1;
+  }
+  if (serialToRigQueue_.available() < needed) {
+    LOG_ERROR("Serial to rig queue overflow, dropping frame:", packetLength);
+    return;
+  }
+
   bool result = 1;
   result &= serialToRigQueue_.unshift(Marker::Fend);
   result &= serialToRigQueue_.unshift(cmd);
@@ -56,21 +70,21 @@ void Processor::queueSerialToRig(Cmd cmd, const byte *packet, int packetLength)
   result &= serialToRigQueue_.unshift(Marker::Fend);
 
   if (!result) {
-    LOG_WARN("Serial to rig queue overflow!");
+    LOG_ERROR("Serial to rig queue overflow, frame may be corrupted:", packetLength);
   }
 }
 
 void Processor::queueRigToSerial(Cmd cmd, const byte *packet, int packetLength)
 {
-  for (int i = 0; i < packetLength; i++) {
-    if (!rigToSerialQueue_.unshift(packet[i])) {
-      LOG_WARN("Rig to serial queue is full!");
-      return;
-    }
-  }
-  if (!rigToSerialQueueIndex_.unshift(packetLength)) {
-    LOG_WARN("Rig to serial index queue is full!");
+  if (packetLength < 0 || packetLength > 255) {
+    LOG_ERROR("Rig to serial invalid packet length:", packetLength);
     return;
+  }
+  SerialFrame frame;
+  frame.len = (uint8_t)packetLength;
+  if (packetLength > 0) memcpy(frame.data, packet, packetLength);
+  if (!rigToSerialQueue_.push(frame)) {
+    LOG_ERROR("Rig to serial queue is full, dropping packet:", packetLength);
   }
 }
 
@@ -78,13 +92,14 @@ bool Processor::processRigToSerial()
 {
   bool isProcessed = false;
 
-  while (!rigToSerialQueueIndex_.isEmpty()) {
-    int rxPacketSize = rigToSerialQueueIndex_.pop();
-    if (rxPacketSize <= 0) continue;
-    std::vector<byte> buf(rxPacketSize);
-    for (int i = 0; i < rxPacketSize; i++) {
-      buf[i] = rigToSerialQueue_.pop();
+  while (!rigToSerialQueue_.isEmpty()) {
+    SerialFrame frame = rigToSerialQueue_.pop();
+    int rxPacketSize = frame.len;
+    if (rxPacketSize <= 0 || rxPacketSize > 255) {
+      LOG_ERROR("Rig to serial invalid packet size:", rxPacketSize);
+      continue;
     }
+    std::vector<byte> buf(frame.data, frame.data + rxPacketSize);
     sendRigToSerial(Cmd::Data, buf.data(), rxPacketSize);
     onRigPacket(buf.data(), rxPacketSize);
     isProcessed = true;
@@ -110,7 +125,7 @@ bool Processor::processSerialToRig()
       if (receiveByte(rxByte)) {
         allProcessed = true;
       } else {
-        serialToRigQueue_.push(rxByte);
+        serialToRigQueue_.pushFront(rxByte);
       }
     }
   }
@@ -178,6 +193,12 @@ void Processor::processData(byte rxByte)
       if (dataType_ == DataType::Raw) {
         onRigTx(rxByte);
       } else if (dataType_ == DataType::Control) {
+        if (cmdBuffer_.size() >= CfgMaxControlCommandSize) {
+          LOG_ERROR("KISS control command too large, dropping");
+          cmdBuffer_.clear();
+          state_ = State::GetEnd;
+          break;
+        }
         cmdBuffer_.push_back(rxByte);
       }
       break;
@@ -226,6 +247,12 @@ bool Processor::receiveByteKiss(byte rxByte)
         if (dataType_ == DataType::Raw) {
           onRigTx((byte)Marker::Fend);
         } else if (dataType_ == DataType::Control) {
+          if (cmdBuffer_.size() >= CfgMaxControlCommandSize) {
+            LOG_ERROR("KISS control command too large, dropping");
+            cmdBuffer_.clear();
+            state_ = State::GetEnd;
+            break;
+          }
           cmdBuffer_.push_back((byte)Marker::Fend);
         }
         state_ = State::GetData;
@@ -233,6 +260,12 @@ bool Processor::receiveByteKiss(byte rxByte)
         if (dataType_ == DataType::Raw) {
           onRigTx((byte)Marker::Fesc);
         } else if (dataType_ == DataType::Control) {
+          if (cmdBuffer_.size() >= CfgMaxControlCommandSize) {
+            LOG_ERROR("KISS control command too large, dropping");
+            cmdBuffer_.clear();
+            state_ = State::GetEnd;
+            break;
+          }
           cmdBuffer_.push_back((byte)Marker::Fesc);
         }
         state_ = State::GetData;

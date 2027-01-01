@@ -11,6 +11,7 @@ KissClient::KissClient(std::shared_ptr<Config> config, std::shared_ptr<PmService
   , isConnectedState_(false)
   , shouldUpdateScreen_(false)
   , curRigTxPacketSize_(0)
+  , rigTxOverflow_(false)
   , csmaP_(CfgCsmaPersistence)
   , csmaSlotTime_(CfgCsmaSlotTimeMs)
   , csmaSlotTimePrev_(0)
@@ -84,17 +85,15 @@ void KissClient::startRx()
 
 void KissClient::processRadioRx()
 {
-  byte packetSize;
-  if (!radioServer_->readPacketSize(packetSize) || packetSize > CfgMaxPacketSize) {
-    LOG_ERROR("KISS invalid received frame size:", packetSize);
+  byte packet[CfgMaxPacketSize];
+  int packetSize = 0;
+  if (!radioServer_->readPacket(packet, sizeof(packet), packetSize)) {
+    LOG_ERROR("KISS radio read error");
     return;
   }
-  byte packet[CfgMaxPacketSize];
-  for (int i = 0; i < packetSize; i++) {
-    if (!radioServer_->readNextByte(packet[i])) {
-      LOG_ERROR("KISS radio read error");
-      return;
-    }
+  if (packetSize <= 0 || packetSize > CfgMaxPacketSize) {
+    LOG_ERROR("KISS invalid received frame size:", packetSize);
+    return;
   }
   queueRigToSerial(Cmd::Data, packet, packetSize);
 }
@@ -103,21 +102,29 @@ bool KissClient::onRigTxBegin()
 {
   startRxTimer_.cancel();
   curRigTxPacketSize_ = 0;
+  rigTxOverflow_ = false;
   radioServer_->startTransmit();
   return true;
 }
 
 void KissClient::onRigTx(byte b)
 {
-  radioServer_->writeNextByte(b);
-  curRigTxPacketSize_++;
+  if (curRigTxPacketSize_ < CfgMaxPacketSize) {
+    rigTxBuffer_[curRigTxPacketSize_++] = b;
+  } else {
+    rigTxOverflow_ = true;
+  }
 }
 
 void KissClient::onRigTxEnd()
 {
-  radioServer_->writePacketSize(curRigTxPacketSize_);
-  radioServer_->transmit();
+  if (rigTxOverflow_ || !radioServer_->writePacket(rigTxBuffer_, curRigTxPacketSize_)) {
+    LOG_ERROR("KISS TX frame dropped, size:", curRigTxPacketSize_);
+  } else {
+    radioServer_->transmit();
+  }
   curRigTxPacketSize_ = 0;
+  rigTxOverflow_ = false;
   startRxTimer_.in(txTailMs_, startRxTimer, this);
 }
 

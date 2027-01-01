@@ -10,7 +10,6 @@
 #include <AiEsp32RotaryEncoder.h>
 #include <driver/i2s.h>
 #include <codec2.h>
-#include <CircularBuffer.hpp>
 #include <arduino-timer.h>
 
 #include "settings/config.h"

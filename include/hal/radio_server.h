@@ -4,8 +4,7 @@
 #include <functional>
 #include <memory>
 #include <RadioLib.h>
-#define CIRCULAR_BUFFER_INT_SAFE
-#include <CircularBuffer.hpp>
+#include "utils/safe_circular_buffer.h"
 
 #define DEBUGLOG_DEFAULT_LOG_LEVEL_INFO
 #include <DebugLog.h>
@@ -54,24 +53,18 @@ public:
   inline float getSnr() const { return lastSnr_; }
 
   bool hasData() const;
-  bool readPacketSize(byte &packetSize);
-  bool readNextByte(byte &b);
+  bool readPacket(byte *buf, int maxLen, int &packetSize);
+  bool writePacket(const byte *buf, int packetSize);
 
   void transmit() const;
   void startTransmit() const;
   void startReceive() const;
-  
-  bool writePacketSize(byte packetSize);
-  bool writeNextByte(byte b);
-  inline bool hasTxQueueSpace(int bytes) const {
-    return radioTxQueue_.data.available() >= bytes && !radioTxQueue_.index.isFull();
-  }
 
 private:
   static constexpr int CfgCoreId = 1;                   // core id where task will run
   static constexpr int CfgTaskPriority = 2;             // task priority
 
-  static constexpr int CfgRadioQueueLen = 512;          // circular buffer length
+  static constexpr int CfgRadioQueueDepth = 4;          // packet queue depth
   static constexpr int CfgRadioPacketBufLen = 256;      // packet buffer length
 
   static constexpr uint32_t CfgRadioRxBit = 0x01;       // task bit for rx
@@ -107,13 +100,10 @@ private:
 
   static TaskHandle_t loraTaskHandle_;
 
-  struct RadioQueue {
-    CircularBuffer<uint8_t, CfgRadioQueueLen> data;
-    CircularBuffer<uint8_t, CfgRadioQueueLen> index;
-  };
+  using RadioPacket = PacketFrame<CfgRadioPacketBufLen>;
 
-  RadioQueue radioRxQueue_;
-  RadioQueue radioTxQueue_;
+  SafeCircularBuffer<RadioPacket, CfgRadioQueueDepth> radioRxQueue_;
+  SafeCircularBuffer<RadioPacket, CfgRadioQueueDepth> radioTxQueue_;
 
   bool isImplicitMode_;
   bool isIsrInstalled_;

@@ -16,6 +16,7 @@ AudioClient::AudioClient(std::shared_ptr<const Config> config, std::shared_ptr<P
   , pcmResampleBuffer_(0)
   , pcmFrameBuffer_(0)
   , encodedFrameBuffer_(0)
+  , audioTxPacketSize_(0)
   , codecSamplesPerFrame_(0)
   , codecBytesPerFrame_(0)
   , volume_(config->AudioVol)
@@ -226,38 +227,29 @@ void AudioClient::audioTaskPlay()
   int16_t targetLevel = dsp_->audioVolumeToLogPcm(volume_, maxVolume_, maxVolume_ * CfgAudioMaxVolumePcmMultiplier);
   LOG_DEBUG("Target level is", targetLevel);
 
-  // run till ptt is not pressed and radio has data
+  byte packet[256];
+  int packetSize = 0;
+
   while (!isPttOn_ && radioServer_->hasData()) {
-    byte packetSize;
-    if (!radioServer_->readPacketSize(packetSize)) {
-      LOG_ERROR("Failed to read packet size");
+    if (!radioServer_->readPacket(packet, sizeof(packet), packetSize)) {
+      LOG_ERROR("Failed to read radio packet");
       continue;
     }
     pmService_->lightSleepReset();
     LOG_DEBUG("Playing packet", packetSize);
 
-    // split by frame, decode and play
+    int subFrameSize = audioCodec_->isFixedFrameSize() ? codecBytesPerFrame_ : packetSize;
+    if (subFrameSize <= 0 || subFrameSize > codecBytesPerFrame_) {
+      LOG_ERROR("Invalid audio frame size:", subFrameSize);
+      continue;
+    }
     for (int i = 0; i < packetSize; i++) {
-
-      // read byte by byte from radio task
-      byte b;
-      if (!radioServer_->readNextByte(b)) {
-        LOG_ERROR("Failed to read next byte");
-        continue;
-      }
-
-      // split only if codec has fixed frame size, otherwise just process complete packet
-      int subFrameSize = audioCodec_->isFixedFrameSize() ? codecBytesPerFrame_ : packetSize;
-      encodedFrameBuffer_[i % subFrameSize] = b;
-
-      // one encoded audio frame is read, decode and process
+      encodedFrameBuffer_[i % subFrameSize] = packet[i];
       if (i % subFrameSize == subFrameSize - 1) {
-
-        // decode to pcm, adjust agc, upsample, and send for playback
         decodeAndPlay(subFrameSize, targetLevel);
       }
     }
-  } // while rx data available
+  }
 }
 
 void AudioClient::decodeAndPlay(int frameSize, int16_t targetLevel)
@@ -266,6 +258,10 @@ void AudioClient::decodeAndPlay(int frameSize, int16_t targetLevel)
 
   // decode in current codec
   int pcmFrameSize = audioCodec_->decode(pcmFrameBuffer_, encodedFrameBuffer_, frameSize);
+  if (pcmFrameSize <= 0 || pcmFrameSize > audioCodec_->getPcmFrameBufferSize()) {
+    LOG_ERROR("Audio decode failed, invalid frame size:", pcmFrameSize);
+    return;
+  }
 
   // adjust volume
   dsp_->audioAdjustGainAgc(pcmFrameBuffer_, pcmFrameSize, targetLevel);
@@ -290,53 +286,40 @@ void AudioClient::audioTaskRecord()
   LOG_DEBUG("Recording audio");
 
   size_t bytesRead;
-  int packetSize = 0;
+  audioTxPacketSize_ = 0;
   i2s_start(CfgAudioI2sMicId);
 
-  // record while ptt button is pressed
   while (isPttOn_) {
-
-    // transmit if enough audio frames aggregated for fixed frame codec (e.g. codec2)
-    // or transmit immediately if variable size frame is read (e.g. OPUS)
     bool shouldTransmit = 
-         (audioCodec_->isFixedFrameSize() && packetSize + codecBytesPerFrame_ > config_->AudioMaxPktSize) ||
-         (!audioCodec_->isFixedFrameSize() && packetSize > 0);
+         (audioCodec_->isFixedFrameSize() && audioTxPacketSize_ + codecBytesPerFrame_ > config_->AudioMaxPktSize) ||
+         (!audioCodec_->isFixedFrameSize() && audioTxPacketSize_ > 0);
 
-    // perform packet transmission to radio
     if (shouldTransmit) {
-      LOG_DEBUG("Recorded packet", packetSize);
-      if (!radioServer_->writePacketSize(packetSize)) {
-        LOG_ERROR("Failed to write packet size");
-        continue;
+      LOG_DEBUG("Recorded packet", audioTxPacketSize_);
+      if (radioServer_->writePacket(audioTxPacketBuffer_, audioTxPacketSize_)) {
+        radioServer_->transmit();
+        pmService_->lightSleepReset();
       }
-      radioServer_->transmit();
-      pmService_->lightSleepReset();
-      packetSize = 0;
+      audioTxPacketSize_ = 0;
     }
 
-    // read one pcm sample from i2s microphone
     int readDataSize = codecSamplesPerFrame_ * config_->AudioResampleCoeff_;
     if (i2s_read(CfgAudioI2sMicId, pcmResampleBuffer_, sizeof(uint16_t) * readDataSize, &bytesRead, portMAX_DELAY) != ESP_OK) {
       LOG_ERROR("Failed to read from I2S microphone");
       continue;
     }
 
-    // process pcm frame, apply filter, downsample and encode in selected codec, queue for transmission
-    int encodedFrameSize = encodeAndQueue(readDataSize);
-    packetSize += encodedFrameSize;
+    encodeAndQueue(readDataSize);
 
-  } // while ptt pressed
+  }
 
-  // send remaining tail audio encoded samples if any
-  if (packetSize > 0) {
-      LOG_DEBUG("Recorded packet tail", packetSize);
-      if (radioServer_->writePacketSize(packetSize)) {
+  if (audioTxPacketSize_ > 0) {
+      LOG_DEBUG("Recorded packet tail", audioTxPacketSize_);
+      if (radioServer_->writePacket(audioTxPacketBuffer_, audioTxPacketSize_)) {
         radioServer_->transmit();
         pmService_->lightSleepReset();
-      } else {
-        LOG_ERROR("Failed to write byte");
       }
-      packetSize = 0;
+      audioTxPacketSize_ = 0;
   }
 
   // stop mic and tell radio to switch to receive
@@ -348,22 +331,25 @@ int AudioClient::encodeAndQueue(int pcmFrameSize)
 {
   int16_t *pcmReadBuffer = pcmResampleBuffer_;
 
-  // apply high pass filter
   dsp_->audioFilterHpf(pcmReadBuffer, pcmFrameSize);
 
-  // downsample if mic sample rate is higher than codec rate
   if (config_->AudioResampleCoeff_ == 2) {
     dsp_->audioDownsample2x(pcmReadBuffer, pcmFrameBuffer_, pcmFrameSize);
     pcmReadBuffer = pcmFrameBuffer_;
   }
 
-  // encode in selected codec
   int encodedFrameSize = audioCodec_->encode(encodedFrameBuffer_, pcmReadBuffer);
-  
-  // transfer data to the radio packet queue without actual transmission
-  for (int i = 0; i < encodedFrameSize; i++) {
-    radioServer_->writeNextByte(encodedFrameBuffer_[i]);
+  if (encodedFrameSize <= 0 || encodedFrameSize > codecBytesPerFrame_) {
+    LOG_ERROR("Audio encode failed, invalid frame size:", encodedFrameSize);
+    return 0;
   }
+
+  if (audioTxPacketSize_ + encodedFrameSize > CfgAudioTxPacketBufSize) {
+    LOG_ERROR("Audio TX packet buffer overflow");
+    return 0;
+  }
+  memcpy(audioTxPacketBuffer_ + audioTxPacketSize_, encodedFrameBuffer_, encodedFrameSize);
+  audioTxPacketSize_ += encodedFrameSize;
   return encodedFrameSize;
 }
 

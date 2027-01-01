@@ -9,8 +9,7 @@
 #include <NimBLEServer.h>
 #include <NimBLEUtils.h>
 
-#define CIRCULAR_BUFFER_INT_SAFE
-#include <CircularBuffer.hpp>
+#include "utils/safe_circular_buffer.h"
 
 #define DEBUGLOG_DEFAULT_LOG_LEVEL_INFO
 #include <DebugLog.h>
@@ -65,8 +64,8 @@ private:
   NimBLEService *pService_;
   NimBLECharacteristic *pTxCharacteristic_;
 
-  CircularBuffer<uint8_t, CfgQueueSize> transmitQueue_;
-  CircularBuffer<uint8_t, CfgQueueSize> receiveQueue_;
+  SafeCircularBuffer<uint8_t, CfgQueueSize> transmitQueue_;
+  SafeCircularBuffer<uint8_t, CfgQueueSize> receiveQueue_;
 };
 
 } // LoraDv

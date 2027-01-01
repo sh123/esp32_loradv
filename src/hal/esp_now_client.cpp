@@ -60,41 +60,30 @@ String EspNowClient::getStatusText(bool btnPressed) const
 
 void EspNowClient::processRadioRx()
 {
-  byte packetSize = 0;
-  if (!radioServer_->readPacketSize(packetSize)) {
-    LOG_ERROR("Radio RX queue underflow");
+  byte packet[CfgMaxAudioPayload];
+  int packetSize = 0;
+  if (!radioServer_->readPacket(packet, sizeof(packet), packetSize)) {
+    LOG_ERROR("Radio RX read error");
     return;
   }
-  bool drop = packetSize > CfgMaxAudioPayload
-    || radioToEspNowQueue_.available() < packetSize
-    || radioToEspNowQueueIndex_.isFull();
-  for (int i = 0; i < packetSize; i++) {
-    byte b;
-    if (!radioServer_->readNextByte(b)) {
-      LOG_ERROR("Radio RX queue underflow");
-      return;
-    }
-    if (!drop) radioToEspNowQueue_.push(b);
+  AudioFrame frame;
+  frame.len = (uint8_t)packetSize;
+  memcpy(frame.data, packet, packetSize);
+  if (!radioToEspNowQueue_.push(frame)) {
+    LOG_ERROR("Radio to ESP-NOW queue is full");
   }
-  if (drop) {
-    LOG_ERROR("Radio RX packet dropped:", packetSize);
-    return;
-  }
-  radioToEspNowQueueIndex_.push(packetSize);
 }
 
 void EspNowClient::processRadioToEspNow()
 {
-  while (espNowTransport_->canSend() && !radioToEspNowQueueIndex_.isEmpty()) {
-    int packetSize = radioToEspNowQueueIndex_.shift();
-    if (packetSize <= 0 || packetSize > CfgMaxAudioPayload) {
-      LOG_ERROR("Radio to ESP-NOW invalid packet size:", packetSize);
+  while (espNowTransport_->canSend() && !radioToEspNowQueue_.isEmpty()) {
+    AudioFrame frame = radioToEspNowQueue_.pop();
+    if (frame.len <= 0 || frame.len > CfgMaxAudioPayload) {
+      LOG_ERROR("Radio to ESP-NOW invalid packet size:", frame.len);
       continue;
     }
-    byte packet[CfgMaxAudioPayload];
-    for (int i = 0; i < packetSize; i++) packet[i] = radioToEspNowQueue_.shift();
     pmService_->lightSleepReset();
-    espNowTransport_->send(EspNowTransport::MsgTypeAudio, packet, packetSize);
+    espNowTransport_->send(EspNowTransport::MsgTypeAudio, frame.data, frame.len);
   }
 }
 
@@ -104,52 +93,37 @@ void EspNowClient::onEspNowAudio(const byte* data, int len)
     LOG_ERROR("ESP-NOW audio packet size is wrong:", len);
     return;
   }
-  if (espNowToRadioQueue_.available() < len || espNowToRadioQueueIndex_.isFull()) {
+  AudioFrame frame;
+  frame.len = (uint8_t)len;
+  memcpy(frame.data, data, len);
+  if (!espNowToRadioQueue_.push(frame)) {
     LOG_ERROR("ESP-NOW to radio queue is full");
-    return;
   }
-  for (int i = 0; i < len; i++) espNowToRadioQueue_.push(data[i]);
-  espNowToRadioQueueIndex_.push(len);
 }
 
 void EspNowClient::processEspNowToRadio()
 {
-  while (!espNowToRadioQueueIndex_.isEmpty()) {
-    int packetSize = espNowToRadioQueueIndex_.shift();
-    if (!radioServer_->hasTxQueueSpace(packetSize)) {
-      LOG_ERROR("Radio TX queue is full, dropping ESP-NOW packet");
-      for (int i = 0; i < packetSize; i++) espNowToRadioQueue_.shift();
+  while (!espNowToRadioQueue_.isEmpty()) {
+    AudioFrame frame = espNowToRadioQueue_.pop();
+    if (frame.len <= 0 || frame.len > CfgMaxAudioPayload) {
+      LOG_ERROR("ESP-NOW to radio invalid packet size:", frame.len);
       continue;
     }
-    if (!radioServer_->writePacketSize(packetSize)) {
-      for (int i = 0; i < packetSize; i++) espNowToRadioQueue_.shift();
-      continue;
+    if (radioServer_->writePacket(frame.data, frame.len)) {
+      radioStartRxTimer_.cancel();
+      radioServer_->startTransmit();
+      radioServer_->transmit();
+      radioStartRxTimer_.in(CfgTxTailMs, radioStartRxTimer, this);
+      pmService_->lightSleepReset();
     }
-    radioStartRxTimer_.cancel();
-    radioServer_->startTransmit();
-    for (int i = 0; i < packetSize; i++) {
-      radioServer_->writeNextByte(espNowToRadioQueue_.shift());
-    }
-    radioServer_->transmit();
-    radioStartRxTimer_.in(CfgTxTailMs, radioStartRxTimer, this);
-    pmService_->lightSleepReset();
   }
 }
 
 void EspNowClient::drainRadioRx()
 {
-  byte packetSize = 0;
-  if (!radioServer_->readPacketSize(packetSize)) {
-    LOG_ERROR("Radio RX queue underflow");
-    return;
-  }
-  for (int i = 0; i < packetSize; i++) {
-    byte b;
-    if (!radioServer_->readNextByte(b)) {
-      LOG_ERROR("Radio RX queue underflow");
-      break;
-    }
-  }
+  byte packet[256];
+  int packetSize = 0;
+  radioServer_->readPacket(packet, sizeof(packet), packetSize);
 }
 
 } // LoraDv

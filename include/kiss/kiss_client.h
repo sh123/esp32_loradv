@@ -57,7 +57,7 @@ private:
     int16_t batteryVoltage;
   } __attribute__((packed));
 
-  static constexpr int CfgMaxPacketSize = 256;
+  static constexpr int CfgMaxPacketSize = 255;
   static constexpr unsigned long CfgRxIndicatorMs = 500;
   static constexpr unsigned long CfgTelemetryPeriodMs = 60000;
   static constexpr int CfgCsmaPersistence = 255;
@@ -90,7 +90,9 @@ private:
   std::shared_ptr<HwMonitor> hwMonitor_;
   BLESerial bleSerial_;
 
-  byte curRigTxPacketSize_;
+  byte rigTxBuffer_[CfgMaxPacketSize];
+  int curRigTxPacketSize_;
+  bool rigTxOverflow_;
   Timer<1> telemetryTimer_;
   Timer<1> startRxTimer_;
   bool isConnectedState_;

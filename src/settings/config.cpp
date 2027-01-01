@@ -194,6 +194,11 @@ void Config::Load()
   }
   if (prefs_.isKey(N(AudioMaxPktSize))) {
     AudioMaxPktSize = prefs_.getInt(N(AudioMaxPktSize));
+    if (AudioMaxPktSize < 8 || AudioMaxPktSize > 240) {
+      LOG_ERROR("Invalid AudioMaxPktSize, using default", AudioMaxPktSize);
+      AudioMaxPktSize = CFG_AUDIO_MAX_PKT_SIZE;
+      prefs_.putInt(N(AudioMaxPktSize), AudioMaxPktSize);
+    }
   } else {
     prefs_.putInt(N(AudioMaxPktSize), AudioMaxPktSize);
   }

@@ -138,31 +138,36 @@ void RadioServer::rigTaskSetupRadio()
 
 bool RadioServer::hasData() const 
 {
-  return radioRxQueue_.index.size() > 0;
+  return !radioRxQueue_.isEmpty();
 }
 
-bool RadioServer::readPacketSize(byte &packetSize)
+bool RadioServer::readPacket(byte *buf, int maxLen, int &packetSize)
 {
-  if (!hasData()) return false;
-  packetSize = radioRxQueue_.index.shift();
+  if (radioRxQueue_.isEmpty()) return false;
+  RadioPacket frame = radioRxQueue_.pop();
+  packetSize = frame.len;
+  if (packetSize <= 0 || packetSize > maxLen || packetSize > (int)sizeof(frame.data)) {
+    LOG_ERROR("Invalid queued packet size:", packetSize);
+    return false;
+  }
+  memcpy(buf, frame.data, packetSize);
   return true;
 }
 
-bool RadioServer::readNextByte(byte &b)
+bool RadioServer::writePacket(const byte *buf, int packetSize)
 {
-  if (radioRxQueue_.data.size() == 0) return false;
-  b = radioRxQueue_.data.shift();
+  if (packetSize <= 0 || packetSize > CfgRadioPacketBufLen || packetSize > 255) {
+    LOG_ERROR("Invalid TX packet size:", packetSize);
+    return false;
+  }
+  RadioPacket frame;
+  frame.len = (uint8_t)packetSize;
+  memcpy(frame.data, buf, packetSize);
+  if (!radioTxQueue_.push(frame)) {
+    LOG_ERROR("Radio TX queue overflow, dropping packet:", packetSize);
+    return false;
+  }
   return true;
-}
-
-bool RadioServer::writePacketSize(byte packetSize)
-{
-  return radioTxQueue_.index.push(packetSize);
-}
-
-bool RadioServer::writeNextByte(byte b) 
-{
-  return radioTxQueue_.data.push(b);
 }
 
 IRAM_ATTR void RadioServer::onRigIsrRxPacket() 
@@ -285,7 +290,7 @@ void RadioServer::rigTaskStartTransmit()
 void RadioServer::rigTaskReceive(byte *packetBuf, byte *tmpBuf) 
 {
   int packetSize = radioModule_->getPacketLength();
-  bool isValidPacket = packetSize <= CfgRadioPacketBufLen;
+  bool isValidPacket = packetSize > 0 && packetSize <= CfgRadioPacketBufLen && packetSize <= 255;
   bool usePrivacy = config_->AudioEnPriv && config_->HtMode != CFG_MODE_KISS;
 
   // should be larger than protocol overhead if privacy enabled
@@ -306,11 +311,14 @@ void RadioServer::rigTaskReceive(byte *packetBuf, byte *tmpBuf)
       // send packet to the RX queue
       if (isValidPacket) {
         LOG_DEBUG("Received packet, size", packetSize);
-        for (int i = 0; i < packetSize; i++) {
-          radioRxQueue_.data.push(receiveBuf[i]);
+        RadioPacket frame;
+        frame.len = (uint8_t)packetSize;
+        memcpy(frame.data, receiveBuf, packetSize);
+        if (!radioRxQueue_.push(frame)) {
+          LOG_ERROR("Radio RX queue overflow, dropping packet:", packetSize);
+        } else {
+          if (packetCallback_) packetCallback_();
         }
-        radioRxQueue_.index.push(packetSize);
-        if (packetCallback_) packetCallback_();
       } else {
         LOG_ERROR("Invalid packet was received");
       }
@@ -331,37 +339,25 @@ void RadioServer::rigTaskReceive(byte *packetBuf, byte *tmpBuf)
 
 void RadioServer::rigTaskTransmit(byte *packetBuf, byte *tmpBuf) 
 {
-  // while there are no more packets
-  while (radioTxQueue_.index.size() > 0) {
-    // fetch packet size
-    int txBytesCnt = radioTxQueue_.index.shift();
-    // ignore wrong too large packets
-    if (txBytesCnt > CfgRadioPacketBufLen) {
-      LOG_ERROR("Packet size is too large, not transmitting");
-      for (int i = 0; i < txBytesCnt; i++) {
-        radioTxQueue_.data.shift();
-      }
-      vTaskDelay(1);
+  while (!radioTxQueue_.isEmpty()) {
+    RadioPacket frame = radioTxQueue_.pop();
+    int txBytesCnt = frame.len;
+    if (txBytesCnt <= 0 || txBytesCnt > CfgRadioPacketBufLen) {
+      LOG_ERROR("Invalid queued packet size, not transmitting:", txBytesCnt);
       continue;
     }
-    // read packet from the queue
-    for (int i = 0; i < txBytesCnt; i++) {
-        packetBuf[i] = radioTxQueue_.data.shift();
-    }
+    memcpy(packetBuf, frame.data, txBytesCnt);
     byte *sendBuf = packetBuf;
-    // if privacy enabled
     if (config_->AudioEnPriv && config_->HtMode != CFG_MODE_KISS) {
       protocol_->encode(packetBuf, txBytesCnt, tmpBuf, txBytesCnt);
       sendBuf = tmpBuf;
     }
-    // transmit
     int loraRadioState = radioModule_->transmit(sendBuf, txBytesCnt);
     if (loraRadioState != RADIOLIB_ERR_NONE) {
       LOG_ERROR("Radio transmit failed:", loraRadioState, txBytesCnt);
     } else {
       LOG_DEBUG("Transmitted packet, size:", txBytesCnt);
     }
-    vTaskDelay(1);
   }
 }
 

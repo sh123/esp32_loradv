@@ -5,8 +5,7 @@
 #include <memory>
 #include <arduino-timer.h>
 
-#define CIRCULAR_BUFFER_INT_SAFE
-#include <CircularBuffer.hpp>
+#include "utils/safe_circular_buffer.h"
 
 #include "hal/radio_client.h"
 #include "hal/esp_now_transport.h"
@@ -33,8 +32,7 @@ public:
 private:
   static constexpr int CfgMaxAudioPayload = EspNowTransport::CfgMaxPayload - 1
     - (ChaChaPolyProtocol::CfgIvSize + ChaChaPolyProtocol::CfgAuthTagSize);
-  static constexpr int CfgQueueDataLen = 4096;
-  static constexpr int CfgQueueIndexLen = 8;
+  static constexpr int CfgQueueDepth = 8;
   static constexpr unsigned long CfgTxTailMs = 5;
 
   static bool radioStartRxTimer(void *param);
@@ -50,10 +48,10 @@ private:
   std::shared_ptr<EspNowTransport> espNowTransport_;
   std::shared_ptr<RadioServer> radioServer_;
 
-  CircularBuffer<uint8_t, CfgQueueDataLen> radioToEspNowQueue_;
-  CircularBuffer<uint8_t, CfgQueueIndexLen> radioToEspNowQueueIndex_;
-  CircularBuffer<uint8_t, CfgQueueDataLen> espNowToRadioQueue_;
-  CircularBuffer<uint8_t, CfgQueueIndexLen> espNowToRadioQueueIndex_;
+  using AudioFrame = PacketFrame<CfgMaxAudioPayload>;
+
+  SafeCircularBuffer<AudioFrame, CfgQueueDepth> radioToEspNowQueue_;
+  SafeCircularBuffer<AudioFrame, CfgQueueDepth> espNowToRadioQueue_;
   Timer<1> radioStartRxTimer_;
 };
 

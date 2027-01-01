@@ -8,8 +8,7 @@
 #define DEBUGLOG_DEFAULT_LOG_LEVEL_INFO
 #include <DebugLog.h>
 
-#define CIRCULAR_BUFFER_INT_SAFE
-#include <CircularBuffer.hpp>
+#include "utils/safe_circular_buffer.h"
 
 namespace LoraDv {
 namespace Kiss {
@@ -56,7 +55,8 @@ protected:
   };
 
   static constexpr int CfgSerialToRigQueueSize = 4096;
-  static constexpr int CfgRigToSerialQueueSize = 4096;
+  static constexpr int CfgRigToSerialQueueDepth = 16;
+  static constexpr size_t CfgMaxControlCommandSize = 64;
 
 public:
   Processor();
@@ -93,9 +93,10 @@ private:
   DataType dataType_;
   std::vector<byte> cmdBuffer_;
 
-  CircularBuffer<uint8_t, CfgSerialToRigQueueSize> serialToRigQueue_;
-  CircularBuffer<uint8_t, CfgRigToSerialQueueSize> rigToSerialQueue_;
-  CircularBuffer<uint8_t, CfgRigToSerialQueueSize> rigToSerialQueueIndex_;
+  using SerialFrame = PacketFrame<255>;
+
+  SafeCircularBuffer<uint8_t, CfgSerialToRigQueueSize> serialToRigQueue_;
+  SafeCircularBuffer<SerialFrame, CfgRigToSerialQueueDepth> rigToSerialQueue_;
 };
 
 } // Kiss
