@@ -51,6 +51,7 @@ To share a key: arm `RECV` on the receiving device(s), then press `SEND` on the 
 
 ## Planned features/ideas
 - Add additional mode to use ESPNOW for speech on 2.4GHz
+- FEC for FSK modulation
 - Voice over AX.25, so meta data such as callsign could be included and visible on the other end plus other APRS features, such as digirepeating, rx/tx gate, etc
 - Bluetooth headset pairing to use with hands free, so can use headset instead of i2s speaker/mic when needed
 - M17 protocol support
