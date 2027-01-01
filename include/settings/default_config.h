@@ -143,7 +143,7 @@ byte EspNowKey[32] = {0x9a,0x31,0xd4,0x0c,0x7e,0xf2,0x6b,0x58,0x13,0xcc,0x81,0x0
 #define CFG_FSK_RX_BW               9.7         // rx bandwidth in kHz discrete from 4.8 to 467.0
 #endif
 #ifndef CFG_FSK_SHAPING
-#define CFG_FSK_SHAPING             RADIOLIB_SHAPING_NONE
+#define CFG_FSK_SHAPING             RADIOLIB_SHAPING_0_5
 #endif
 
 // ptt button
