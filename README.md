@@ -24,7 +24,7 @@ First prototype is based on https://github.com/sh123/esp32_loraprs modem, but us
 - Uses combined charge + 5v boost controller based on Hotchip HT4928S (it is usually used in low capacity single cell USB power banks), but **better to use controllers such as IP5305_SK or similar without auto shutdown on low current!**.
 
 Supports next features:
-- Supports LoRa, FSK, and FSK+FEC (FSK with Reed-Solomon FEC from RadioLib, corrects up to 16 erroneous bytes per packet and adds 32 bytes to the packet, so better to use larger packets) modulation with configurable modulation parameters from settings
+- Supports LoRa, FSK, and FSK+RS (FSK with Reed-Solomon FEC from RadioLib, corrects up to 16 erroneous bytes per packet and adds 32 bytes to the packet, so better to use larger packets) modulation with configurable modulation parameters from settings
 - Supports Codec2 (low bit rate, 700-3200 bps) and OPUS (medium/high bit rate, 2400-512000 bps) audio codecs, codec could be selected from settings
 - Goes into ESP32 light sleep when no activity, so all power consumption is around 30-40mA when in sleep RX (even lower with built-in esp32 leds scrapped), wakes up on new data from radio module or when user starts transmitting, consumes about 90-100mA in active receive and about 700-800mA in full power 1W transmit, so single 18650 cell should last for about 48 hours when in idle RX
 - Settings menu on long encoder button click, allows to change frequency and other parameters
