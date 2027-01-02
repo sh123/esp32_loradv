@@ -7,7 +7,7 @@
 #include "variant.h"
 
 // saved settings version, increment to load new settings
-#define CFG_VERSION                 10
+#define CFG_VERSION                 11
 
 // operating mode
 #define CFG_MODE_HT                 0
