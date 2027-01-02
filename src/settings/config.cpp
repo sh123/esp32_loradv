@@ -245,6 +245,11 @@ void Config::Load()
   }
   if (prefs_.isKey(N(ModType))) {
     ModType = prefs_.getInt(N(ModType));
+    if (ModType != CFG_MOD_TYPE_LORA && ModType != CFG_MOD_TYPE_FSK &&
+        ModType != CFG_MOD_TYPE_FSK_RS) {
+      ModType = CFG_MOD_TYPE;
+      prefs_.putInt(N(ModType), ModType);
+    }
   } else {
     prefs_.putInt(N(ModType), ModType);
   } 

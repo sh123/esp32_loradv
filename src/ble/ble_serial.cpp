@@ -246,7 +246,7 @@ void BLESerial::transmit()
       buffer[i] = transmitQueue_.pop();
     pTxCharacteristic_->setValue(buffer, txLen);
     pTxCharacteristic_->notify();
-    vTaskDelay(1);
+    yield();
   }
 }
 

@@ -204,6 +204,7 @@ void EspNowTransport::processRx()
       continue;
     }
     for (const auto& handler : frameHandlers_) handler(plain[0], plain + 1, plainLen - 1);
+    yield();
   }
 }
 

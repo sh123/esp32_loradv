@@ -15,6 +15,7 @@
 #include "settings/config.h"
 #include "protocol/protocol_chain.h"
 #include "protocol/chacha_poly_protocol.h"
+#include "protocol/reed_solomon_protocol.h"
 #include "hal/radio_server.h"
 #include "hal/radio_server_lora.h"
 #include "hal/radio_server_espnow.h"

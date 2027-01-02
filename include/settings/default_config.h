@@ -69,6 +69,7 @@ byte EspNowKey[32] = {0x9a,0x31,0xd4,0x0c,0x7e,0xf2,0x6b,0x58,0x13,0xcc,0x81,0x0
 // modulation
 #define CFG_MOD_TYPE_LORA           0   
 #define CFG_MOD_TYPE_FSK            1
+#define CFG_MOD_TYPE_FSK_RS         2
 #ifndef CFG_MOD_TYPE
 #define CFG_MOD_TYPE                CFG_MOD_TYPE_LORA         
 #endif

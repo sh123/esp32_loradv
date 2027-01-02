@@ -27,7 +27,7 @@ public:
   int8_t BtBlePwr_;      // ble power, e.g. 0 - 15 dbm
 
   // modulation type
-  int ModType;          // 0 - lora, 1 - fsk
+  int ModType;          // 0 - lora, 1 - fsk, 2 - fsk with reed-solomon FEC
 
   // lora modulation parameters
   long LoraFreqRx;      // lora RX frequency, e.g. 433.775e6

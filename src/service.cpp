@@ -7,13 +7,24 @@ namespace LoraDv {
 
 std::shared_ptr<AiEsp32RotaryEncoder> Service::rotaryEncoder_;
 
+static std::shared_ptr<const ProtocolChain> createRadioProtocol(std::shared_ptr<const Config> config)
+{
+  std::vector<std::shared_ptr<const PacketProtocol>> protocols;
+  if (config->AudioEnPriv && config->HtMode != CFG_MODE_KISS) {
+    protocols.push_back(std::make_shared<ChaChaPolyProtocol>(config, ChaChaPolyProtocol::KeySource::AudioPrivacy));
+  }
+  if (config->ModType == CFG_MOD_TYPE_FSK_RS) {
+    protocols.push_back(std::make_shared<ReedSolomonProtocol>());
+  }
+  return std::make_shared<ProtocolChain>(protocols);
+}
+
 Service::Service(std::shared_ptr<Config> config)
   : config_(config)
   , display_(std::make_shared<Adafruit_SSD1306>(CfgDisplayWidth, CfgDisplayHeight, &Wire, -1))
   , pmService_(std::make_shared<PmService>(config, display_))
   , hwMonitor_(std::make_shared<HwMonitor>(config))
-  , radioProtocol_(std::make_shared<ProtocolChain>(std::vector<std::shared_ptr<const PacketProtocol>>{
-      std::make_shared<ChaChaPolyProtocol>(config, ChaChaPolyProtocol::KeySource::AudioPrivacy)}))
+  , radioProtocol_(createRadioProtocol(config))
   , espNowProtocol_(std::make_shared<ProtocolChain>(std::vector<std::shared_ptr<const PacketProtocol>>{
       std::make_shared<ChaChaPolyProtocol>(config, ChaChaPolyProtocol::KeySource::EspNow)}))
   , espNowTransport_(config->HtMode != CFG_MODE_KISS

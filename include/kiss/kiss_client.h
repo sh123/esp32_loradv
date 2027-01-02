@@ -92,6 +92,7 @@ private:
 
   byte rigTxBuffer_[CfgMaxPacketSize];
   int curRigTxPacketSize_;
+  int maxTxPacketSize_;
   bool rigTxOverflow_;
   Timer<1> telemetryTimer_;
   Timer<1> startRxTimer_;

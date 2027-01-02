@@ -103,6 +103,7 @@ bool Processor::processRigToSerial()
     sendRigToSerial(Cmd::Data, buf.data(), rxPacketSize);
     onRigPacket(buf.data(), rxPacketSize);
     isProcessed = true;
+    yield();
   }
   return isProcessed;
 }
@@ -128,6 +129,7 @@ bool Processor::processSerialToRig()
         serialToRigQueue_.pushFront(rxByte);
       }
     }
+    yield();
   }
   return allProcessed;
 }

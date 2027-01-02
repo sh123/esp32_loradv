@@ -11,6 +11,7 @@ KissClient::KissClient(std::shared_ptr<Config> config, std::shared_ptr<PmService
   , isConnectedState_(false)
   , shouldUpdateScreen_(false)
   , curRigTxPacketSize_(0)
+  , maxTxPacketSize_(CfgMaxPacketSize)
   , rigTxOverflow_(false)
   , csmaP_(CfgCsmaPersistence)
   , csmaSlotTime_(CfgCsmaSlotTimeMs)
@@ -27,6 +28,7 @@ bool KissClient::setup(std::shared_ptr<RadioServer> radioServer)
     LOG_ERROR("KISS client requires LoRa radio server");
     return false;
   }
+  maxTxPacketSize_ = min(CfgMaxPacketSize, radioServer_->getMaxTxPacketSize());
   pmService_->setMinCpuFrequency();
   pmService_->setSleepCallbacks(
     [this]() { bleSerial_.stopAdvertising(); },
@@ -113,7 +115,7 @@ bool KissClient::onRigTxBegin()
 
 void KissClient::onRigTx(byte b)
 {
-  if (curRigTxPacketSize_ < CfgMaxPacketSize) {
+  if (curRigTxPacketSize_ < maxTxPacketSize_) {
     rigTxBuffer_[curRigTxPacketSize_++] = b;
   } else {
     rigTxOverflow_ = true;
@@ -208,7 +210,8 @@ void KissClient::onRadioControlCommand(const std::vector<byte> &command)
 
   if ((params.freqRx < config_->LoraFreqMin_ || params.freqRx > config_->LoraFreqMax_) ||
       (params.freqTx < config_->LoraFreqMin_ || params.freqTx > config_->LoraFreqMax_) ||
-      (params.modType != CFG_MOD_TYPE_LORA && params.modType != CFG_MOD_TYPE_FSK)) {
+      (params.modType != CFG_MOD_TYPE_LORA && params.modType != CFG_MOD_TYPE_FSK &&
+       params.modType != CFG_MOD_TYPE_FSK_RS)) {
     LOG_ERROR("Invalid radio parameters");
     return;
   }

@@ -48,6 +48,7 @@ public:
   void setRadioParams(const RadioParams& params);
 
   inline bool isHalfDuplex() const { return config_->LoraFreqTx != config_->LoraFreqRx; }
+  int getMaxTxPacketSize() const override;
   inline float getRssi() const override { return lastRssi_; }
   inline float getSnr() const override { return lastSnr_; }
 
@@ -61,7 +62,7 @@ public:
 
 private:
   static constexpr int CfgCoreId = 1;
-  static constexpr int CfgTaskPriority = 2;
+  static constexpr int CfgTaskPriority = 1;
   static constexpr int CfgRadioQueueDepth = 4;
   static constexpr int CfgRadioPacketBufLen = 256;
   static constexpr uint32_t CfgRadioRxBit = 0x01;

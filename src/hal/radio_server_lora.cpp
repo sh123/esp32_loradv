@@ -1,4 +1,5 @@
 #include "hal/radio_server_lora.h"
+#include <utils/ReedSolomon.h>
 
 namespace LoraDv {
 
@@ -39,12 +40,19 @@ void RadioServerLora::setupRig(const RadioParams& params)
   LOG_INFO("Speed:", Utils::loraGetSpeed(params.sf, params.cr, params.bw), "bps");
   LOG_INFO("Min level:", Utils::loraGetSnrLimit(params.sf, params.bw));
   radioModule_ = std::make_shared<MODULE_NAME>(new Module(config_->LoraPinSs_, config_->LoraPinA_, config_->LoraPinRst_, config_->LoraPinB_));
-  int state = radioModule_->begin((float)params.freqRx / 1e6, (float)params.bw / 1e3, params.sf, params.cr, params.sync, params.pwr);
+  ConfigLoRa_t cfg;
+  cfg.frequency = params.freqRx;
+  cfg.bandwidth = params.bw;
+  cfg.spreadingFactor = params.sf;
+  cfg.codingRate = params.cr;
+  cfg.syncWord = params.sync;
+  cfg.power = params.pwr;
+  cfg.preambleLength = config_->LoraPreambleLen_;
+  int state = radioModule_->begin(cfg);
   if (state != RADIOLIB_ERR_NONE) {
     LOG_ERROR("Radio start error:", state);
   }
   radioModule_->setCRC(params.crc);
-  radioModule_->setPreambleLength(config_->LoraPreambleLen_);
 #ifdef USE_SX126X
     #pragma message("Using SX126X")
     LOG_INFO("Using SX126X module");
@@ -73,7 +81,13 @@ void RadioServerLora::setupRigFsk(const RadioParams& params)
   LOG_INFO("Power:", params.pwr, "dBm");
   LOG_INFO("Shaping:", config_->FskShaping);
   radioModule_ = std::make_shared<MODULE_NAME>(new Module(config_->LoraPinSs_, config_->LoraPinA_, config_->LoraPinRst_, config_->LoraPinB_));
-  int state = radioModule_->beginFSK((float)params.freqRx / 1e6, params.fskBitRate, params.fskFreqDev, params.fskRxBw, params.pwr);
+  ConfigFSK_t cfg;
+  cfg.frequency = params.freqRx;
+  cfg.bitRate = (uint32_t)(params.fskBitRate * 1000.0f);
+  cfg.frequencyDeviation = (uint32_t)(params.fskFreqDev * 1000.0f);
+  cfg.receiverBandwidth = (uint32_t)(params.fskRxBw * 1000.0f);
+  cfg.power = params.pwr;
+  int state = radioModule_->beginFSK(cfg);
   if (state != RADIOLIB_ERR_NONE) {
     LOG_ERROR("Radio start error:", state);
   }
@@ -95,7 +109,7 @@ void RadioServerLora::setupRigFsk(const RadioParams& params)
 
 void RadioServerLora::setFreq(long loraFreq) const 
 {
-  radioModule_->setFrequency((float)loraFreq / (float)1e6);
+  radioModule_->setFrequency((uint32_t)loraFreq);
 }
 
 void RadioServerLora::setDefaultRadioParams()
@@ -128,7 +142,7 @@ void RadioServerLora::rigTaskSetupRadio()
 #endif
     radioModule_->sleep();
   }
-  if (params.modType == CFG_MOD_TYPE_FSK) {
+  if (params.modType == CFG_MOD_TYPE_FSK || params.modType == CFG_MOD_TYPE_FSK_RS) {
     setupRigFsk(params);
   } else {
     setupRig(params);
@@ -154,9 +168,16 @@ bool RadioServerLora::readPacket(byte *buf, int maxLen, int &packetSize)
   return true;
 }
 
+int RadioServerLora::getMaxTxPacketSize() const
+{
+  if (config_->ModType == CFG_MOD_TYPE_FSK_RS)
+    return RADIOLIB_RS_BLOCK - protocol_->getMaxOverhead();
+  return 255;
+}
+
 bool RadioServerLora::writePacket(const byte *buf, int packetSize)
 {
-  if (packetSize <= 0 || packetSize > CfgRadioPacketBufLen || packetSize > 255) {
+  if (packetSize <= 0 || packetSize > getMaxTxPacketSize()) {
     LOG_ERROR("Invalid TX packet size:", packetSize);
     return false;
   }
@@ -219,7 +240,7 @@ void RadioServerLora::rigTask()
   curRadioParams_ = params;
   radioParams_ = params;
   portEXIT_CRITICAL(&radioParamsMux);
-  if (params.modType == CFG_MOD_TYPE_FSK) {
+  if (params.modType == CFG_MOD_TYPE_FSK || params.modType == CFG_MOD_TYPE_FSK_RS) {
     setupRigFsk(params);
   } else {
     setupRig(params);
@@ -291,10 +312,9 @@ void RadioServerLora::rigTaskReceive(byte *packetBuf, byte *tmpBuf)
 {
   int packetSize = radioModule_->getPacketLength();
   bool isValidPacket = packetSize > 0 && packetSize <= CfgRadioPacketBufLen && packetSize <= 255;
-  bool usePrivacy = config_->AudioEnPriv && config_->HtMode != CFG_MODE_KISS;
+  bool useProtocol = protocol_->getMaxOverhead() > 0;
 
-  // should be larger than protocol overhead if privacy enabled
-  if (usePrivacy)
+  if (useProtocol)
     isValidPacket &= packetSize > protocol_->getMaxOverhead();
 
   if (isValidPacket) {
@@ -303,8 +323,7 @@ void RadioServerLora::rigTaskReceive(byte *packetBuf, byte *tmpBuf)
     bool isValidPacket = true;
     if (state == RADIOLIB_ERR_NONE) {
       byte *receiveBuf = packetBuf;
-      // if privacy enabled
-      if (usePrivacy) {
+      if (useProtocol) {
         isValidPacket = protocol_->decode(packetBuf, packetSize, tmpBuf, packetSize);
         receiveBuf = tmpBuf;
       }
@@ -348,7 +367,7 @@ void RadioServerLora::rigTaskTransmit(byte *packetBuf, byte *tmpBuf)
     }
     memcpy(packetBuf, frame.data, txBytesCnt);
     byte *sendBuf = packetBuf;
-    if (config_->AudioEnPriv && config_->HtMode != CFG_MODE_KISS) {
+    if (protocol_->getMaxOverhead() > 0) {
       protocol_->encode(packetBuf, txBytesCnt, tmpBuf, txBytesCnt);
       sendBuf = tmpBuf;
     }
@@ -358,6 +377,7 @@ void RadioServerLora::rigTaskTransmit(byte *packetBuf, byte *tmpBuf)
     } else {
       LOG_DEBUG("Transmitted packet, size:", txBytesCnt);
     }
+    yield();
   }
 }
 

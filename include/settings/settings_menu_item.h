@@ -352,17 +352,19 @@ private:
 
 class SettingsAudioCodec : public SettingsMenuItem {
 private:
-  static const int CfgItemsCount = 2;
+  static const int CfgItemsCount = 3;
 public:
   SettingsAudioCodec(std::shared_ptr<Config> config, int index)
     : SettingsMenuItem(config, index)
     , items_{ 
       CFG_MOD_TYPE_LORA,
-      CFG_MOD_TYPE_FSK
+      CFG_MOD_TYPE_FSK,
+      CFG_MOD_TYPE_FSK_RS
     }
     , map_{ 
       { CFG_MOD_TYPE_LORA, "LoRa" },
-      { CFG_MOD_TYPE_FSK, "FSK" }
+      { CFG_MOD_TYPE_FSK, "FSK" },
+      { CFG_MOD_TYPE_FSK_RS, "FSK+RS" }
     }
   {
     for (selIndex_ = 0; selIndex_ < CfgItemsCount; selIndex_++)
@@ -581,8 +583,8 @@ private:
 public:
   SettingsModeItem(std::shared_ptr<Config> config, int index)
     : SettingsMenuItem(config, index)
-    , items_{ CFG_MODE_HT, CFG_MODE_KISS, CFG_MODE_R2E, CFG_MODE_E2R, CFG_MODE_HT_ESPNOW }
-    , map_{ { CFG_MODE_HT, "HT" }, { CFG_MODE_KISS, "KISS" }, { CFG_MODE_R2E, "R>E" }, { CFG_MODE_E2R, "E>R" }, { CFG_MODE_HT_ESPNOW, "HT24" } }
+    , items_{ CFG_MODE_HT, CFG_MODE_HT_ESPNOW, CFG_MODE_KISS, CFG_MODE_R2E, CFG_MODE_E2R }
+    , map_{ { CFG_MODE_HT, "HT" }, { CFG_MODE_HT_ESPNOW, "HT ESPNOW" }, { CFG_MODE_KISS, "KISS BLE" }, { CFG_MODE_R2E, "HT>ESPNOW" }, { CFG_MODE_E2R, "ESPNOW>HT" } }
   {
     for (selIndex_ = 0; selIndex_ < CfgItemsCount; selIndex_++)
       if (config_->HtMode == items_[selIndex_])

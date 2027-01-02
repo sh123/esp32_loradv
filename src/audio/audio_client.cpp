@@ -251,6 +251,7 @@ void AudioClient::audioTaskPlay()
         decodeAndPlay(subFrameSize, targetLevel);
       }
     }
+
   }
 }
 
@@ -310,9 +311,7 @@ void AudioClient::audioTaskRecord()
       LOG_ERROR("Failed to read from I2S microphone");
       continue;
     }
-
     encodeAndQueue(readDataSize);
-
   }
 
   if (audioTxPacketSize_ > 0) {
