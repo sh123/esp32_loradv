@@ -22,7 +22,11 @@ KissClient::KissClient(std::shared_ptr<Config> config, std::shared_ptr<PmService
 
 bool KissClient::setup(std::shared_ptr<RadioServer> radioServer)
 {
-  radioServer_ = radioServer;
+  radioServer_ = std::static_pointer_cast<RadioServerLora>(radioServer);
+  if (!radioServer_) {
+    LOG_ERROR("KISS client requires LoRa radio server");
+    return false;
+  }
   pmService_->setMinCpuFrequency();
   pmService_->setSleepCallbacks(
     [this]() { bleSerial_.stopAdvertising(); },

@@ -16,6 +16,8 @@
 #include "protocol/protocol_chain.h"
 #include "protocol/chacha_poly_protocol.h"
 #include "hal/radio_server.h"
+#include "hal/radio_server_lora.h"
+#include "hal/radio_server_espnow.h"
 #include "hal/radio_client.h"
 #include "hal/esp_now_transport.h"
 #include "hal/esp_now_key_exchange.h"
@@ -66,9 +68,9 @@ private:
   std::shared_ptr<const ProtocolChain> radioProtocol_;
   std::shared_ptr<const ProtocolChain> espNowProtocol_;
 
-  std::shared_ptr<RadioServer> radioServer_;
   std::shared_ptr<EspNowTransport> espNowTransport_;
   std::shared_ptr<EspNowKeyExchange> espNowKeyExchange_;
+  std::shared_ptr<RadioServer> radioServer_;
   std::shared_ptr<RadioClient> radioClient_;
 
   std::shared_ptr<SettingsMenu> settingsMenu_;

@@ -11,7 +11,7 @@
 #include "hal/hw_monitor.h"
 #include "hal/pm_service.h"
 #include "hal/radio_client.h"
-#include "hal/radio_server.h"
+#include "hal/radio_server_lora.h"
 #include "settings/config.h"
 
 namespace LoraDv {
@@ -86,7 +86,7 @@ private:
 private:
   std::shared_ptr<Config> config_;
   std::shared_ptr<PmService> pmService_;
-  std::shared_ptr<RadioServer> radioServer_;
+  std::shared_ptr<RadioServerLora> radioServer_;
   std::shared_ptr<HwMonitor> hwMonitor_;
   BLESerial bleSerial_;
 

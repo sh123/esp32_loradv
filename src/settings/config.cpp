@@ -266,12 +266,31 @@ void Config::Load()
   if (prefs_.isKey(N(HtMode))) {
     HtMode = prefs_.getInt(N(HtMode));
     if (HtMode != CFG_MODE_HT && HtMode != CFG_MODE_KISS &&
-        HtMode != CFG_MODE_R2E && HtMode != CFG_MODE_E2R) {
+        HtMode != CFG_MODE_R2E && HtMode != CFG_MODE_E2R &&
+        HtMode != CFG_MODE_HT_ESPNOW) {
       HtMode = CFG_MODE_HT;
       prefs_.putInt(N(HtMode), HtMode);
     }
   } else {
     prefs_.putInt(N(HtMode), HtMode);
+  }
+  if (prefs_.isKey(N(EspNowChannel_))) {
+    EspNowChannel_ = prefs_.getInt(N(EspNowChannel_));
+    if (EspNowChannel_ < 1 || EspNowChannel_ > 13) {
+      EspNowChannel_ = CFG_ESPNOW_CHANNEL;
+      prefs_.putInt(N(EspNowChannel_), EspNowChannel_);
+    }
+  } else {
+    prefs_.putInt(N(EspNowChannel_), EspNowChannel_);
+  }
+  if (prefs_.isKey(N(EspNowPowerDb_))) {
+    EspNowPowerDb_ = prefs_.getInt(N(EspNowPowerDb_));
+    if (EspNowPowerDb_ < 2 || EspNowPowerDb_ > 20) {
+      EspNowPowerDb_ = CFG_ESPNOW_POWER_DB;
+      prefs_.putInt(N(EspNowPowerDb_), EspNowPowerDb_);
+    }
+  } else {
+    prefs_.putInt(N(EspNowPowerDb_), EspNowPowerDb_);
   }
 
   prefs_.end();
@@ -306,6 +325,8 @@ void Config::Save()
   prefs_.putInt(N(AudioOpusPcmLen), AudioOpusPcmLen);
   prefs_.putInt(N(AudioCodec), AudioCodec);
   prefs_.putInt(N(HtMode), HtMode);
+  prefs_.putInt(N(EspNowChannel_), EspNowChannel_);
+  prefs_.putInt(N(EspNowPowerDb_), EspNowPowerDb_);
   prefs_.end();
   LOG_INFO("Saved settings");
 }

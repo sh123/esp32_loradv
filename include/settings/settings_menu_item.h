@@ -531,6 +531,28 @@ private:
   } map_[CfgItemsCount];
 };
 
+class SettingsEspNowChannelItem : public SettingsMenuItem {
+public:
+  SettingsEspNowChannelItem(std::shared_ptr<Config> config, int index) : SettingsMenuItem(config, index) {}
+  void changeValue(int delta) {
+    int newVal = config_->EspNowChannel_ + delta;
+    if (newVal >= 1 && newVal <= 13) config_->EspNowChannel_ = newVal;
+  }
+  void getName(std::stringstream &s) const { s << index_ << ".ESP Ch"; }
+  void getValue(std::stringstream &s) const { s << config_->EspNowChannel_; }
+};
+
+class SettingsEspNowPowerItem : public SettingsMenuItem {
+public:
+  SettingsEspNowPowerItem(std::shared_ptr<Config> config, int index) : SettingsMenuItem(config, index) {}
+  void changeValue(int delta) {
+    int newVal = config_->EspNowPowerDb_ + delta;
+    if (newVal >= 2 && newVal <= 20) config_->EspNowPowerDb_ = newVal;
+  }
+  void getName(std::stringstream &s) const { s << index_ << ".ESP Pwr"; }
+  void getValue(std::stringstream &s) const { s << config_->EspNowPowerDb_ << "dBm"; }
+};
+
 class SettingsBatteryMonCalItem : public SettingsMenuItem {
 public:
   SettingsBatteryMonCalItem(std::shared_ptr<Config> config, int index) : SettingsMenuItem(config, index) {}
@@ -555,12 +577,12 @@ public:
 
 class SettingsModeItem : public SettingsMenuItem {
 private:
-  static const int CfgItemsCount = 4;
+  static const int CfgItemsCount = 5;
 public:
   SettingsModeItem(std::shared_ptr<Config> config, int index)
     : SettingsMenuItem(config, index)
-    , items_{ CFG_MODE_HT, CFG_MODE_KISS, CFG_MODE_R2E, CFG_MODE_E2R }
-    , map_{ { CFG_MODE_HT, "HT" }, { CFG_MODE_KISS, "KISS" }, { CFG_MODE_R2E, "R>E" }, { CFG_MODE_E2R, "E>R" } }
+    , items_{ CFG_MODE_HT, CFG_MODE_KISS, CFG_MODE_R2E, CFG_MODE_E2R, CFG_MODE_HT_ESPNOW }
+    , map_{ { CFG_MODE_HT, "HT" }, { CFG_MODE_KISS, "KISS" }, { CFG_MODE_R2E, "R>E" }, { CFG_MODE_E2R, "E>R" }, { CFG_MODE_HT_ESPNOW, "HT24" } }
   {
     for (selIndex_ = 0; selIndex_ < CfgItemsCount; selIndex_++)
       if (config_->HtMode == items_[selIndex_])

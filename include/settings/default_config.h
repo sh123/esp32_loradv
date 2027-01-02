@@ -14,6 +14,7 @@
 #define CFG_MODE_KISS               1
 #define CFG_MODE_R2E                2
 #define CFG_MODE_E2R                3
+#define CFG_MODE_HT_ESPNOW          4
 #ifndef CFG_MODE
 #define CFG_MODE                    CFG_MODE_HT
 #endif

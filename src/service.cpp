@@ -16,10 +16,12 @@ Service::Service(std::shared_ptr<Config> config)
       std::make_shared<ChaChaPolyProtocol>(config, ChaChaPolyProtocol::KeySource::AudioPrivacy)}))
   , espNowProtocol_(std::make_shared<ProtocolChain>(std::vector<std::shared_ptr<const PacketProtocol>>{
       std::make_shared<ChaChaPolyProtocol>(config, ChaChaPolyProtocol::KeySource::EspNow)}))
-  , radioServer_(std::make_shared<RadioServer>(config, radioProtocol_))
   , espNowTransport_(config->HtMode != CFG_MODE_KISS
       ? std::make_shared<EspNowTransport>(config, espNowProtocol_) : nullptr)
   , espNowKeyExchange_(espNowTransport_ ? std::make_shared<EspNowKeyExchange>(config, espNowTransport_) : nullptr)
+  , radioServer_(config->HtMode == CFG_MODE_HT_ESPNOW
+      ? std::static_pointer_cast<RadioServer>(std::make_shared<RadioServerEspNow>(config, espNowTransport_, pmService_))
+      : std::static_pointer_cast<RadioServer>(std::make_shared<RadioServerLora>(config, radioProtocol_)))
   , radioClient_(nullptr)
   , settingsMenu_(nullptr)
   , btnPressed_(false)
@@ -48,7 +50,8 @@ void Service::setup()
 void Service::setupEspNowTransport()
 {
   if (!espNowTransport_) return;
-  if (config_->HtMode == CFG_MODE_R2E || config_->HtMode == CFG_MODE_E2R) {
+  if (config_->HtMode == CFG_MODE_R2E || config_->HtMode == CFG_MODE_E2R ||
+      config_->HtMode == CFG_MODE_HT_ESPNOW) {
     espNowTransport_->start();
   }
 }
@@ -115,13 +118,15 @@ void Service::updateScreen() const
   display_->print(radioClient_->getHeaderText());
   display_->print("] "); 
   display_->print(hwMonitor_->getBatteryVoltage()); display_->print("V ");
-  if (radioClient_->isPlaying())
+  if (radioClient_->isPlaying() && config_->HtMode != CFG_MODE_HT_ESPNOW)
     display_->print(radioServer_->getRssi());
   display_->println();
 
   display_->setCursor(0, CfgDisplayHeight/2 + 2);
   display_->setTextSize(2);
-  if (btnPressed_)
+  if (config_->HtMode == CFG_MODE_HT_ESPNOW) {
+    display_->print("CH"); display_->print(config_->EspNowChannel_);
+  } else if (btnPressed_)
     display_->print((float)config_->LoraFreqTx / 1e6, 3);
   else
     display_->print((float)config_->LoraFreqRx / 1e6, 3);

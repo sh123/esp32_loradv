@@ -19,7 +19,7 @@ public:
   DebugLogLevel LogLevel;    // log level
 
   // operating mode
-  int HtMode;           // 0 - HT, 1 - KISS BLE modem, 2 - radio RX to ESP-NOW TX, 3 - ESP-NOW RX to radio TX
+  int HtMode;           // 0 - HT, 1 - KISS BLE modem, 2 - radio RX to ESP-NOW TX, 3 - ESP-NOW RX to radio TX, 4 - HT ESP-NOW
 
   // BLE KISS
   const char* BtName_;   // ble deviice name

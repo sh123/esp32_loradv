@@ -37,6 +37,9 @@ SettingsMenu::SettingsMenu(std::shared_ptr<Config> config,
   items_.push_back(std::make_shared<SettingsFskFreqDev>(config, ++i));
   items_.push_back(std::make_shared<SettingsFskRxBw>(config, ++i));
   items_.push_back(std::make_shared<SettingsFskShaping>(config, ++i));
+  // espnow
+  items_.push_back(std::make_shared<SettingsEspNowChannelItem>(config, ++i));
+  items_.push_back(std::make_shared<SettingsEspNowPowerItem>(config, ++i));
   // other
   items_.push_back(std::make_shared<SettingsBatteryMonCalItem>(config, ++i));
   items_.push_back(std::make_shared<SettingsPmLightSleepAfterMsItem>(config, ++i));

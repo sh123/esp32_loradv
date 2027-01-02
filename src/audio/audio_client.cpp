@@ -11,7 +11,7 @@ AudioClient::AudioClient(std::shared_ptr<const Config> config, std::shared_ptr<P
   , audioTaskHandle_(0)
   , radioServer_(nullptr)
   , pmService_(pmService)
-  , dsp_(make_shared<Dsp>(config->AudioHpfCutoffHz_, config->AudioSampleRate_))
+  , dsp_(std::make_shared<Dsp>(config->AudioHpfCutoffHz_, config->AudioSampleRate_))
   , audioCodec_(nullptr)
   , pcmResampleBuffer_(0)
   , pcmFrameBuffer_(0)
@@ -19,6 +19,7 @@ AudioClient::AudioClient(std::shared_ptr<const Config> config, std::shared_ptr<P
   , audioTxPacketSize_(0)
   , codecSamplesPerFrame_(0)
   , codecBytesPerFrame_(0)
+  , maxTxPacketSize_(config->AudioMaxPktSize)
   , volume_(config->AudioVol)
   , maxVolume_(config->AudioMaxVol_)
   , isPttOn_(false)
@@ -32,6 +33,7 @@ AudioClient::AudioClient(std::shared_ptr<const Config> config, std::shared_ptr<P
 bool AudioClient::setup(std::shared_ptr<RadioServer> radioServer)
 {
   radioServer_ = radioServer;
+  maxTxPacketSize_ = min(config_->AudioMaxPktSize, radioServer_->getMaxTxPacketSize());
   pmService_->setMaxCpuFrequency();
   radioServer_->setPacketCallback([this]() { play(); });
   return xTaskCreatePinnedToCore(&task, "AudioClient", CfgAudioTaskStack, this, CfgTaskPriority, &audioTaskHandle_, CfgCoreId) == pdPASS;
@@ -291,7 +293,7 @@ void AudioClient::audioTaskRecord()
 
   while (isPttOn_) {
     bool shouldTransmit = 
-         (audioCodec_->isFixedFrameSize() && audioTxPacketSize_ + codecBytesPerFrame_ > config_->AudioMaxPktSize) ||
+         (audioCodec_->isFixedFrameSize() && audioTxPacketSize_ + codecBytesPerFrame_ > maxTxPacketSize_) ||
          (!audioCodec_->isFixedFrameSize() && audioTxPacketSize_ > 0);
 
     if (shouldTransmit) {
@@ -344,7 +346,8 @@ int AudioClient::encodeAndQueue(int pcmFrameSize)
     return 0;
   }
 
-  if (audioTxPacketSize_ + encodedFrameSize > CfgAudioTxPacketBufSize) {
+  if (audioTxPacketSize_ + encodedFrameSize > CfgAudioTxPacketBufSize ||
+      audioTxPacketSize_ + encodedFrameSize > maxTxPacketSize_) {
     LOG_ERROR("Audio TX packet buffer overflow");
     return 0;
   }

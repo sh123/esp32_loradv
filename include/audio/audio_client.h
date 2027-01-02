@@ -93,6 +93,7 @@ private:
 
   int codecSamplesPerFrame_;
   int codecBytesPerFrame_;
+  int maxTxPacketSize_;
 
   long volume_;
   long maxVolume_;
